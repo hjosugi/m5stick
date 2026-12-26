@@ -100,3 +100,23 @@ python3 ../muse-gadget-sdk/esp32/tools/muse/app.py --port "${PORT:?対象ポー�
 - 時刻未同期なら `--:--`、同期後は UTC に9時間を足して日本時間の日付・曜日・時刻を表示します。画面が復帰したときと接続が変わったときにも表示を更新します。独立 RTC からの読み取りはしていません。
 - 前面ボタンはファームの録音操作に渡します。時計は録音中などの状態を英語で示します。側面ボタンで終了して通常の Muse 画面に戻ります。時計アプリ自体は会話本文を読まず、録音データも保持しません。
 - 8 MB 版の[標準配置](https://github.com/meta/muse-gadget-sdk/blob/09963075c537b223af5fca84a35e59fd831d0272/esp32/components/muse_apps/AGENTS.md)にはアプリ保存領域がありません。再起動後は再度読み込んでください。常時表示や自動起動は行いません。
+
+## Watch Settings から通知元と都市を選ぶ
+
+[Watch Settings](../examples/watch-settings.c) は Muse 用の小さな設定アプリです。**PC と、Run apps を有効にした Muse 端末**を使います。設定に使う端末は長方形の画面で、2 ボタンまたはタッチ入力が必要です。実際に通知や天気を受け取るのは [WristClock](watch.md) です。同時に使う場合は別の 2 台を接続します。設定だけなら時計をつながずに保存できます。
+
+1. [PC の設定アプリ](companion.md)を用意します。リポジトリ直下で `make muse-settings-test SDK=../muse-gadget-sdk` を実行します。配布ファイルを使う場合は `watch-settings.wasm` を `build/watch-settings.wasm` に置きます。
+2. `make settings` で「Muse から取り込む」を開き、対象の Muse 端末の USB ポートを選びます。「Watch Settings を一時起動」で、他のアプリが動いていないことを USB で確認してからこのファイルだけを送ります。通常の Muse アプリの画面を開いたままなら先に閉じます。
+3. **A または画面の左半分**で値を切り替え、**B または右半分**で次の項目へ進みます。起動時は東京、全通知オフです。Weather で都市または Off を選び、Build、Calendar、Slack、Discord をそれぞれ On または Off にします。
+4. Send to PC で A または左を押し、Ready のままにします。PC の **選択内容を確認** で都市と 4 アプリ分の選択が画面に入ります。それ以外に PC で追加した通知元は残ります。変更した後はもう一度 Send to PC で確定します。
+5. 内容を確認し、PC 側で **設定を保存**します。連携中なら一度停止して開始し直します。USB を開くとリセットされる機種では取り込みができない場合があります。
+
+コマンドで一時起動する場合は [公式ツール](https://github.com/meta/muse-gadget-sdk/blob/09963075c537b223af5fca84a35e59fd831d0272/esp32/tools/muse/app.py) も使えます。先に環境変数 `MUSE_PORT` に対象のポート名を指定します。
+
+```sh
+.local/voice/bin/python ../muse-gadget-sdk/esp32/tools/muse/app.py --port "${MUSE_PORT:?Muse のポートを指定}" build/watch-settings.wasm
+```
+
+PC は [SDK の USB コマンド](https://github.com/meta/muse-gadget-sdk/blob/09963075c537b223af5fca84a35e59fd831d0272/esp32/components/muse_apps/muse_apps.c) で実行中のアプリ名を確認し、Watch Settings のログにある都市番号と 4 項目の選択を読みます。アプリ名は本人確認には使えません。自分で用意した端末とアプリだけを接続してください。アプリは会話の読み取り権限を要求しません。音声や Muse のチャットからの自動設定、時計の無線設定、ファームの書き換えは行いません。
+
+WebAssembly の検査、ボタンとタッチの模擬操作、設定の転送と取り込みを PC でテストしています。実機のタッチ位置や USB 接続中の挙動は未確認です。

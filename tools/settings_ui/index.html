@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>M5Stick 設定</title>
+<link rel="stylesheet" href="/style.css">
+<main>
+  <header><h1>M5Stick 設定</h1><button id="save" class="primary">設定を保存</button></header>
+  <p id="feedback" role="status">設定を読み込んでいます</p>
+  <div class="layout">
+    <aside>
+      <div class="preview">
+        <div class="case"><div class="screen">
+          <span id="count">INBOX</span>
+          <strong id="preview">通知なし</strong>
+          <span>A:read　B:next</span>
+        </div><span class="physical">M5</span></div>
+        <p>通知の表示例</p>
+      </div>
+      <section aria-labelledby="connection">
+        <div class="row"><h2 id="connection">時計との連携</h2><button id="refresh" class="text">再検出</button></div>
+        <label for="device">WristClock の USB ポート</label>
+        <select id="device"></select>
+        <p class="small">本体が再起動することがあります。BugPilot の操作中は接続しないでください。</p>
+        <button id="connect" class="wide">連携を開始</button>
+        <p role="status" id="state">停止中</p>
+      </section>
+      <details>
+        <summary>Muse から取り込む</summary>
+        <p>別の Muse 端末で Run apps を有効にします。USB 接続で端末が再起動する場合があります。</p>
+        <label for="muse">Muse の USB ポート</label>
+        <select id="muse"></select>
+        <button class="wide" id="launch">Watch Settings を一時起動</button>
+        <p>左タップか A で変更、右タップか B で次へ。Send to PC で左タップか A を押します。</p>
+        <button class="wide" id="import">選択内容を確認</button>
+        <p class="small">天気と Build、Calendar、Slack、Discord の選択を取り込みます。保存するまで反映されません。</p>
+      </details>
+    </aside>
+    <article>
+      <section>
+        <h2>天気を表示する都市</h2>
+        <select id="city" aria-label="天気の都市"></select>
+        <p class="small">連携中は15分ごとに Open-Meteo で更新します。</p>
+      </section>
+      <section>
+        <div class="row"><h2>通知を受け取るアプリ</h2><button class="text" id="clear">選択を解除</button></div>
+        <p>時計にはアプリ名と新着だけが届きます。件名と本文は送りません。</p>
+        <div class="row controls"><input type="search" id="search" placeholder="アプリ名を検索・追加" aria-label="アプリ名を検索・追加"><button id="add">追加</button></div>
+        <div class="row"><span id="selected"></span><label><input type="checkbox" id="only">選択中のみ</label></div>
+        <div id="choices" role="group" aria-label="通知元の候補"></div>
+        <p class="small">候補にはインストール済みの一部と定番のアプリが含まれます。届かない場合は、Linux 通知の送信元名を完全一致で追加します。</p>
+      </section>
+    </article>
+  </div>
+</main>
+<script src="/app.js"></script>
+</html>

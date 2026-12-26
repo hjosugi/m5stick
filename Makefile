@@ -25,7 +25,7 @@ GADGET := $(SDK)/esp32/components/muse_apps/sdk
 WASM := build/jst-clock.wasm
 
 .PHONY: muse-test
-muse-test:
+muse-test: muse-settings-test
 	mkdir -p build
 	clang --target=wasm32 -mcpu=mvp -ffreestanding -nostdlib -Wall -Wextra -Werror -Oz \
 		-I"$(GADGET)" -Wl,--no-entry -Wl,-z,stack-size=8192 examples/jst-clock.c -o $(WASM)
@@ -52,3 +52,18 @@ voice-test:
 	mkdir -p build
 	$(CXX) -std=c++17 -Wall -Wextra -Werror -pedantic tests/encode.cpp -o build/encode
 	$(PYTHON) -B tests/usb.py
+
+.PHONY: muse-settings-test desktop-test settings
+muse-settings-test:
+	mkdir -p build
+	clang --target=wasm32 -mcpu=mvp -ffreestanding -nostdlib -Wall -Wextra -Werror -Oz \
+		-I"$(GADGET)" -Wl,--no-entry -Wl,-z,stack-size=8192 examples/watch-settings.c -o build/watch-settings.wasm
+	python3 -B tests/check-app.py "$(GADGET)" build/watch-settings.wasm
+	node tests/settings.mjs build/watch-settings.wasm
+
+desktop-test:
+	$(PYTHON) -B tests/settings.py
+	dbus-run-session -- $(PYTHON) -B tests/desktop.py
+
+settings:
+	.local/voice/bin/python -B tools/settings.py

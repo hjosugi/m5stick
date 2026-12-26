@@ -52,13 +52,11 @@ void check(int width, int height) {
     watch.japanese = true;
     paint(i == 0 ? 1 : -1);
   }
-  watch.mode = Watch::Stopwatch;
-  paint();
-  watch.wake(45000000);
-  watch.press(Watch::TapA, 45000000);
-  paint(2);
-  watch.press(Watch::TapA, 45296000);
-  paint();
+  watch.mode = Watch::Apps;
+  for (unsigned i = 0; i < Watch::AppCount; ++i) {
+    watch.app = i;
+    paint(i == Watch::WeatherApp ? 2 : -1);
+  }
 
   auto save = [&](const char* name) {
     char path[64];
@@ -74,15 +72,10 @@ void check(int width, int height) {
   save("watch");
 
   watch = Watch{};
-  watch.mode = Watch::Timer;
-  paint();
-  watch.wake(45280000);
-  watch.press(Watch::TapA, 45280000);
+  watch.mode = Watch::Battery;
+  watch.millivolts = 4160;
+  watch.battery = 100;
   paint(0);
-  watch.press(Watch::TapA, 45290000);
-  paint();
-  watch.mode = Watch::Alarm;
-  paint();
   watch.mode = Watch::Voice;
   paint(1);
   watch.mode = Watch::Recording;
@@ -90,17 +83,40 @@ void check(int width, int height) {
   save("usb");
 
   watch = Watch{};
-  assert(watch.armVoice(45290000, true));
+  watch.mode = Watch::Weather;
   paint();
-  watch.press(Watch::HoldA, 45291000);
-  paint();
-  watch.finishVoice(true, 45292000);
+  assert(watch.weather.update("WC WX Tokyo 224 52 1 300", 45296000));
   paint(0);
-  assert(watch.propose(180, 45293000));
+  assert(watch.weather.update("WC WX Hiroshima -345 100 5 3540", 45296000));
+  paint();
+  watch.mode = Watch::Room;
+  paint();
+  watch.room = {241, 65, true};
   paint(1);
-  watch.press(Watch::TapA, 45294000);
+  watch.mode = Watch::Tilt;
+  watch.tilt = 12;
   paint(2);
-  save("timer");
+  save("sensors");
+
+  watch = Watch{};
+  watch.mode = Watch::Notices;
+  paint();
+  assert(watch.notify("WC NOTE 4275696c64 e38393e383abe38389e5ae8ce4ba86", 45296000));
+  watch.mode = Watch::Detail;
+  paint(0);
+  watch.mode = Watch::Clock;
+  watch.sync(0, 0);
+  assert(watch.notify("WC CODE 012345", 45296000));
+  paint();
+  watch.mode = Watch::Notices;
+  paint(1);
+  watch.mode = Watch::Detail;
+  paint(2);
+  save("inbox");
+  watch.mode = Watch::Clock;
+  assert(watch.notify("WC CODE 01234567", 45296000));
+  watch.mode = Watch::Detail;
+  paint();
 }
 
 int main() {

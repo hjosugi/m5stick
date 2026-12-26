@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import wave
 from array import array
 from contextlib import ExitStack, redirect_stdout
@@ -16,7 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools import watch
+from tools import companion, watch
 
 
 class Port(io.BytesIO):
@@ -33,37 +34,50 @@ def encode(pcm):
 
 
 class TestUsb(unittest.TestCase):
-    def test_japanese_timer(self):
-        for text, seconds in {
-            "タイマーを3分に設定してください。": 180,
-            "１分３０秒のタイマー": 90,
-            "タイマー二十五分": 1500,
-            "一分半": 90,
-            "十秒": 10,
-            "59 分 59 秒": 3599,
-            "タイマーを、3分にセットして": 180,
-        }.items():
-            self.assertEqual(watch.timer_seconds(text), seconds, text)
-        for bad in ("", "タイマー", "今何時", "3分じゃなくて5分", "3分タイマーをキャンセル",
-                    "3分に設定しないで", "60分", "0秒", "1分60秒", "一分半二秒", "1.5分",
-                    "タイマーを3分に設定してください。電源を切って"):
-            with self.assertRaises(ValueError, msg=bad):
-                watch.timer_seconds(bad)
+    def test_display_line(self):
+        self.assertEqual(companion.display_line("  ビルド完了\nOK "), "ビルド完了 OK")
+        self.assertEqual(companion.display_line("通知" * 7), "通知" * 4 + "通")
+        self.assertEqual(companion.display_line("📩"), "?")
+        self.assertEqual(companion.note("Mail", "新着"), "NOTE 4d61696c e696b0e79d80")
+        with self.assertRaises(ValueError):
+            companion.note("PC", "  ")
+        for bad in ("", "a',arg1='bad", "a\n", "*"):
+            with self.assertRaises(ValueError):
+                companion.app_name(bad)
+        for bad in (b"WC INBOX 5", b"WC INBOX", b"WC ERROR"):
+            with self.assertRaises(ValueError):
+                companion.inbox_reply(bad)
 
-    def test_timer_ack(self):
-        for reply, expected in [(b"WC START 180", "開始しました"), (b"WC CANCEL", "取り消しました")]:
-            port = Port(b"WC CONFIRM 180\n" + reply + b"\n")
-            with redirect_stdout(io.StringIO()) as messages:
-                watch.confirm_timer(port, "三分")
-            self.assertIn(expected, messages.getvalue())
-            self.assertEqual(port.commands, [b"WC TIMER 180\n"])
-        port = Port(b"WC CONFIRM 120\n")
+    def test_number(self):
+        with patch("sys.stdin.isatty", return_value=False):
+            with self.assertRaises(ValueError):
+                watch.temporary_number()
+        with patch("sys.stdin.isatty", return_value=True):
+            with patch("getpass.getpass", return_value="001234"):
+                port = Port(b"WC INBOX 0\nWC INBOX 1\n")
+                with redirect_stdout(io.StringIO()) as out:
+                    watch.companion_command(port, SimpleNamespace(action="code"))
+                self.assertNotIn("001234", out.getvalue())
+                self.assertEqual(port.commands, [b"WC INBOX\n", b"WC CODE 001234\n"])
+            for bad in ("123", "12345a", "012345678", "１２３４", "0123\n"):
+                with patch("getpass.getpass", return_value=bad):
+                    with self.assertRaises(ValueError):
+                        watch.temporary_number()
+
+    def test_weather(self):
+        current = dict(time=100, temperature_2m=-0.1, relative_humidity_2m=97, weather_code=75)
+        units = dict(temperature_2m="°C", relative_humidity_2m="%", time="unixtime")
+        data = dict(current=current, current_units=units)
+        packet, info = companion.weather_packet("Tokyo", data, 200)
+        self.assertEqual(packet, "WX Tokyo -1 97 4 100")
+        self.assertIn("雪", info)
+        for patch_data in (dict(time=201), dict(time=-3400), dict(temperature_2m=None),
+                           dict(temperature_2m=float("nan")), dict(weather_code=100),
+                           dict(relative_humidity_2m=101)):
+            with self.assertRaises(ValueError):
+                companion.weather_packet("Tokyo", dict(data, current={**current, **patch_data}), 200)
         with self.assertRaises(ValueError):
-            watch.confirm_timer(port, "3分")
-        port = Port(b"")
-        with self.assertRaises(ValueError):
-            watch.confirm_timer(port, "このタイマーを止めて")
-        self.assertEqual(port.commands, [])
+            companion.weather_packet("Tokyo", {}, 100)
 
     def test_ambiguous_ports(self):
         ports = [SimpleNamespace(device=f"port{i}", vid=0x303a, pid=0x1001) for i in range(2)]
@@ -93,9 +107,10 @@ class TestUsb(unittest.TestCase):
         watch.identify(port)
         self.assertIn("RTC", watch.sync(port, datetime(2026, 12, 26, 21, 12, 59)))
         self.assertEqual(port.commands, [b"WC STATUS\n", b"WC TIME 211259\n"])
-        for query in ("VOICE", "VOICE TIMER"):
-            port = Port(status * 2 + b"WC READY\nWC REC\n")
-            self.assertEqual(watch.request(port, query), b"WC READY")
+        for query in ("VOICE", "INBOX"):
+            expected = b"WC READY" if query == "VOICE" else b"WC INBOX 0"
+            port = Port(status * 2 + expected + b"\nWC REC\n")
+            self.assertEqual(watch.request(port, query), expected)
             self.assertEqual(port.commands, [f"WC {query}\n".encode()])
             self.assertEqual(port.readline(), b"WC REC\n")
         port = Port(status + b"WC ERROR\nWC READY\n")

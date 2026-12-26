@@ -39,7 +39,8 @@ void handle(Watch::Key key, uint64_t now) {
 }
 
 void battery() {
-  watch.battery = M5.Power.getBatteryVoltage() > 0 ? M5.Power.getBatteryLevel() : -1;
+  watch.millivolts = M5.Power.getBatteryVoltage();
+  watch.battery = watch.millivolts > 0 ? M5.Power.getBatteryLevel() : -1;
   batteryAt = nowMs() + 10000;
 }
 
@@ -55,27 +56,31 @@ const char* boardName() {
 
 void command(const char* line) {
   const int seconds = UsbLine::seconds(line);
-  const bool timer = !strcmp(line, "WC VOICE TIMER");
   if (!strcmp(line, "WC STATUS")) {
     battery();
     Serial.printf("WC STATUS %s %s %d %d\n", boardName(), useRtc ? "RTC" : "RAM",
                   watch.valid ? int(watch.seconds(nowMs())) : -1, watch.battery);
+  } else if (watch.weather.update(line, nowMs())) {
+    Serial.println("WC WX OK");
+    refreshAt = 0;
+  } else if (!strcmp(line, "WC INBOX")) {
+    Serial.printf("WC INBOX %u\n", watch.inbox.count);
+  } else if (watch.notify(line, nowMs())) {
+    // Never echo the content of a notification, including temporary numbers.
+    Serial.printf("WC INBOX %u\n", watch.inbox.count);
+    if (watch.mode == Watch::Notices) waitForRelease = true;
+    refreshAt = 0;
   } else if (seconds >= 0 && watch.mode == Watch::Clock) {
     watch.wake(nowMs());
     watch.sync(seconds, nowMs());
     saveTime(seconds);
     Serial.printf("WC TIME %s %u\n", useRtc ? "RTC" : "RAM", watch.seconds(nowMs()));
     refreshAt = 0;
-  } else if ((timer || !strcmp(line, "WC VOICE")) && M5.Mic.isEnabled() &&
-             M5.BtnA.isReleased() && M5.BtnB.isReleased() && watch.armVoice(nowMs(), timer)) {
+  } else if (!strcmp(line, "WC VOICE") && M5.Mic.isEnabled() &&
+             M5.BtnA.isReleased() && M5.BtnB.isReleased() && watch.armVoice(nowMs())) {
     Serial.println("WC READY");
     refreshAt = 0;
-  } else if (watch.propose(UsbLine::timerSeconds(line), nowMs())) {
-    // A press already in progress must not confirm a newly displayed time.
-    waitForRelease = true;
-    Serial.printf("WC CONFIRM %u\n", watch.proposed);
-    refreshAt = 0;
-  } else if (!strcmp(line, "WC CANCEL") && watch.awaitingInput()) {
+  } else if (!strcmp(line, "WC CANCEL") && watch.mode == Watch::Voice) {
     watch.mode = Watch::Clock;
     refreshAt = 0;
   } else {
@@ -88,7 +93,11 @@ bool cancelled() {
   // A host may cancel while waiting for a frame (e.g. Ctrl-C).
   for (int i = 0; i < 64 && Serial.available(); ++i) {
     const char* line = usb.feed(Serial.read());
-    if (line && !strcmp(line, "WC CANCEL")) return true;
+    if (line) {
+      const bool cancel = !strcmp(line, "WC CANCEL");
+      usb.clear();
+      if (cancel) return true;
+    }
   }
   return false;
 }
@@ -108,8 +117,7 @@ void recordVoice() {
   for (unsigned i = 0; ok && frames < V::limit; ++i) {
     M5.update();
     if (cancelled()) { ok = false; break; }
-    if (!M5.BtnA.isHolding() || nowMs() - start >= 10000 ||
-        (watch.deadline && nowMs() >= watch.deadline)) break;
+    if (!M5.BtnA.isHolding() || nowMs() - start >= 10000) break;
     ok = M5.Mic.record(pcm[i % 3], V::samples, V::rate);
     if (!ok || i < 2) continue;
     M5.update();
@@ -128,8 +136,25 @@ void recordVoice() {
   if (ok && frames) Serial.printf("WC END %u\n", frames);
   else Serial.println("WC CANCEL");
   waitForRelease = true;
-  watch.finishVoice(ok && frames, nowMs());
+  watch.mode = Watch::Clock;
+  watch.wake(nowMs());
   refreshAt = 0;
+}
+
+// Optional ENV IV on the external Grove port. Only touch it on explicit A.
+void measureRoom() {
+  watch.readRoom = false;
+  watch.attempted = true;
+  watch.room = {};
+  auto& bus = M5.Ex_I2C;
+  if (!bus.begin() || !bus.start(0x44, false, 100000)) return;
+  bool sent = bus.write(uint8_t(0xfd));
+  if (!bus.stop() || !sent) return;
+  delay(10);
+  if (!bus.start(0x44, true, 100000)) return;
+  uint8_t buf[6];
+  const bool read = bus.read(buf, sizeof buf, true);
+  if (bus.stop() && read) watch.room.sample(buf);
 }
 
 void setup() {
@@ -156,7 +181,8 @@ void loop() {
   const uint64_t now = nowMs();
   const bool wasDark = watch.dark;
   const bool wasFlipped = watch.flipped;
-  const bool awaiting = watch.awaitingInput();
+  const bool awaiting = watch.mode == Watch::Voice;
+  const auto previous = watch.mode;
   if (waitForRelease) {
     waitForRelease = M5.BtnA.isPressed() || M5.BtnB.isPressed();
   } else if (M5.BtnA.wasClicked()) handle(Watch::TapA, now);
@@ -170,18 +196,28 @@ void loop() {
     repeatAt = now + 120;
   }
   watch.idle(now);
+  if (previous != watch.mode) refreshAt = 0;
   for (int i = 0; i < 64 && Serial.available(); ++i) {
-    if (const char* line = usb.feed(Serial.read())) command(line);
+    if (const char* line = usb.feed(Serial.read())) {
+      command(line);
+      usb.clear();
+    }
   }
-  if (awaiting && !watch.awaitingInput() && watch.mode != Watch::Recording) {
-    if (watch.mode == Watch::Timer) Serial.printf("WC START %u\n", watch.proposed);
-    else Serial.println("WC CANCEL");
-  }
+  if (awaiting && watch.mode != Watch::Voice && watch.mode != Watch::Recording)
+    Serial.println("WC CANCEL");
+  if (watch.readRoom && watch.mode == Watch::Room) measureRoom();
+  if (previous == Watch::Tilt && watch.mode != Watch::Tilt) M5.Imu.sleep();
+  if (previous != Watch::Tilt && watch.mode == Watch::Tilt)
+    M5.Imu.begin(&M5.In_I2C, M5.getBoard());
   if (wasFlipped != watch.flipped) M5.Display.setRotation(watch.flipped ? 3 : 1);
   if (watch.dark) {
     if (!wasDark) M5.Display.setBrightness(0);
   } else if (wasDark || now >= refreshAt) {
-    if (now >= batteryAt) battery();
+    if (now >= batteryAt || (previous != watch.mode && watch.mode == Watch::Battery)) battery();
+    if (watch.mode == Watch::Tilt && M5.Imu.isEnabled()) {
+      float x, y, z;
+      watch.tilt = M5.Imu.getAccel(&x, &y, &z) ? tiltDegrees(x, y, z) : -1;
+    }
     renderFace(face, watch, useRtc, nowMs());
     face.pushSprite(0, 0);
     if (wasDark) M5.Display.setBrightness(72);

@@ -1,31 +1,36 @@
 #pragma once
 
 #include <stdint.h>
+#include "Inbox.h"
+#include "Readings.h"
 
-// Only the wall clock changes on sync. Both timers use monotonic milliseconds.
 class Watch {
  public:
-  enum Mode { Clock, Hours, Minutes, Stopwatch, Phrases, Timer, Alarm, Voice, Recording,
-              Recognizing, Confirm };
+  enum Mode { Clock, Apps, Notices, Detail, Phrases, Battery, Weather, Room, Tilt, Hours, Minutes, Voice, Recording };
   enum Key { TapA, HoldA, TapB, HoldB };
+  enum App { Mail, WeatherApp, PhrasesApp, BatteryApp, TiltApp, RoomApp, SetTime, Rotate, Home, AppCount };
+  static constexpr const char* apps[AppCount] = {
+    "通知", "天気・気温", "日英フレーズ",
+    "電池残量", "傾き", "室温・湿度",
+    "時刻合わせ", "画面反転", "時計に戻る"
+  };
   Mode mode = Clock;
   bool valid = false;
   bool dark = false;
   bool flipped = false;
-  bool running = false;
+  Inbox inbox;
+  unsigned app = Mail;
   unsigned hour = 0;
   unsigned minute = 0;
   unsigned card = 0;
   bool japanese = false;
   int battery = -1;
-  static constexpr unsigned presets[] = {1, 3, 5, 10, 25};
-  unsigned preset = 1;
-  uint64_t deadline = 0;
-  uint64_t paused = 0;
-  // A CPU-only recognizer can take over a minute under load.
-  static constexpr unsigned recognitionMs = 120000;
-  bool voiceTimer = false;
-  unsigned proposed = 0;
+  int millivolts = 0;
+  Forecast weather;
+  Climate room;
+  bool readRoom = false;
+  bool attempted = false;
+  int tilt = -1;
 
   struct Phrase { const char* english; const char* japanese; };
   static constexpr Phrase phrases[] = {
@@ -49,93 +54,70 @@ class Watch {
     return (base + (now - origin) / 1000) % 86400;
   }
 
-  uint64_t elapsed(uint64_t now) const {
-    return total + (running ? now - started : 0);
-  }
-
   bool editing() const { return mode == Hours || mode == Minutes; }
-
-  uint64_t remaining(uint64_t now) const {
-    if (deadline) return now < deadline ? deadline - now : 0;
-    return paused ? paused : presets[preset] * 60000;
-  }
 
   void wake(uint64_t now) {
     activity = now;
     dark = false;
   }
 
-  bool armVoice(uint64_t now, bool timer = false) {
-    if (mode != Clock || (timer && (deadline || paused))) return false;
+  bool armVoice(uint64_t now) {
+    if (mode != Clock) return false;
     wake(now);
-    voiceTimer = timer;
     mode = Voice;
     return true;
   }
 
-  void finishVoice(bool success, uint64_t now) {
-    wake(now);
-    mode = success && voiceTimer ? Recognizing : Clock;
-    voiceTimer = false;
-  }
-
-  bool propose(unsigned seconds, uint64_t now) {
-    if (mode != Recognizing || now - activity >= recognitionMs || seconds == 0 ||
-        seconds >= 3600 || deadline || paused) return false;
-    wake(now);
-    proposed = seconds;
-    mode = Confirm;
+  bool notify(const char* line, uint64_t now) {
+    if (!strcmp(line, "WC CLEAR")) {
+      inbox.clear();
+      if (mode == Notices || mode == Detail) mode = Clock;
+      return true;
+    }
+    if (mode == Detail && inbox.current().code) return false;
+    if (!inbox.push(line, now)) return false;
+    if (mode == Detail) mode = Notices;
+    if (mode == Clock || mode == Notices) wake(now);
     return true;
   }
 
-  bool awaitingInput() const { return mode == Voice || mode == Recognizing || mode == Confirm; }
-
   void idle(uint64_t now) {
-    if (deadline && now >= deadline) {
-      deadline = 0;
-      mode = Alarm;
-      wake(now);
-    }
-    if (now - activity >= (mode == Recognizing ? recognitionMs : 15000)) {
-      if (editing() || mode == Phrases || awaitingInput()) mode = Clock;
+    if (inbox.expire(now) && (mode == Detail || mode == Notices)) mode = Clock;
+    if (mode == Detail && now - activity >= 10000) closeNotice();
+    if (now - activity >= 15000 && mode != Recording) {
+      mode = Clock;
       dark = true;
     }
   }
 
   bool press(Key key, uint64_t now) {
-    const bool due = deadline && now >= deadline;
+    const Mode before = mode;
     idle(now);
     const bool waking = dark;
     wake(now);
-    if (waking || due) return false;
+    if (waking || before != mode) return false;
     if (mode == Voice) {
       mode = key == HoldA ? Recording : Clock;
-    } else if (mode == Confirm && key == TapA) {
-      deadline = now + proposed * 1000;
-      mode = Timer;
-    } else if (mode == Recognizing || mode == Confirm) {
-      mode = Clock;
-    } else if (mode == Alarm) {
-      mode = Clock;
-    } else if (mode == Timer) {
-      if (key == TapA) {
-        if (deadline) {
-          paused = remaining(now);
-          deadline = 0;
-        } else {
-          deadline = now + remaining(now);
-          paused = 0;
-        }
-      } else if (key == TapB) {
+    } else if (mode == Detail) {
+      closeNotice();
+    } else if (mode == Notices) {
+      if (!inbox.count || key == HoldB) mode = Clock;
+      else if (key == TapA) mode = Detail;
+      else if (key == HoldA) {
+        inbox.remove(inbox.index);
+        if (!inbox.count) mode = Clock;
+      } else if (++inbox.index >= inbox.count) {
+        inbox.index = 0;
         mode = Clock;
-      } else if (key == HoldA) {
-        paused = deadline = 0;
-      } else if (deadline) {
-        mode = Stopwatch;
-      } else {
-        paused = 0;
-        preset = (preset + 1) % (sizeof presets / sizeof presets[0]);
       }
+    } else if (mode == Apps) {
+      if (key == TapA) launch(app, now);
+      else if (key == TapB) app = (app + 1) % AppCount;
+      else mode = Clock;
+    } else if (mode == Room && key == TapA) {
+      readRoom = true;
+    } else if (mode == Battery || mode == Weather || mode == Room || mode == Tilt) {
+      mode = Clock;
     } else if (editing()) {
       if (key == HoldA) {
         mode = Clock;
@@ -158,41 +140,43 @@ class Watch {
         card = (card + 1) % count;
         japanese = false;
       }
-      if (key == HoldA) mode = Clock;
+      if (key == HoldA || key == HoldB) mode = Clock;
     } else if (mode == Clock) {
-      if (key == HoldA) {
-        unsigned current = valid ? seconds(now) : 0;
-        hour = current / 3600;
-        minute = current / 60 % 60;
-        mode = Hours;
-      } else if (key == TapA) {
-        mode = Phrases;
-        japanese = false;
-      } else if (key == TapB) {
-        mode = (deadline || paused) ? Timer : Stopwatch;
-      } else if (key == HoldB) {
-        flipped = !flipped;
-      }
-    } else if (mode != Stopwatch) {
-      return false;
-    } else if (key == TapA) {
-      if (running) total += now - started;
-      else started = now;
-      running = !running;
-    } else if (key == HoldA && !running) {
-      total = 0;
-    } else if (key == TapB) {
-      mode = Clock;
-    } else if (key == HoldB) {
-      mode = Timer;
+      if (key == HoldA) launch(SetTime, now);
+      else if (key == TapA) mode = Apps;
+      else if (key == TapB) launch(Mail, now);
+      else if (key == HoldB) launch(Rotate, now);
     }
     return false;
   }
 
  private:
+  void launch(unsigned item, uint64_t now) {
+    switch (item) {
+      case Mail: inbox.index = 0; mode = Notices; break;
+      case PhrasesApp: mode = Phrases; japanese = false; break;
+      case WeatherApp: mode = Weather; break;
+      case TiltApp: mode = Tilt; tilt = -1; break;
+      case RoomApp: mode = Room; room = {}; attempted = readRoom = false; break;
+      case BatteryApp: mode = Battery; break;
+      case SetTime: {
+        unsigned current = valid ? seconds(now) : 0;
+        hour = current / 3600;
+        minute = current / 60 % 60;
+        mode = Hours;
+        break;
+      }
+      case Rotate: flipped = !flipped; mode = Clock; break;
+      default: mode = Clock;
+    }
+  }
+
+  void closeNotice() {
+    if (inbox.current().code) inbox.remove(inbox.index);
+    mode = Clock;
+  }
+
   uint64_t origin = 0;
   uint64_t activity = 0;
-  uint64_t started = 0;
-  uint64_t total = 0;
   unsigned base = 0;
 };
