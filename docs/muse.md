@@ -117,6 +117,16 @@ python3 ../muse-gadget-sdk/esp32/tools/muse/app.py --port "${PORT:?対象ポー�
 .local/voice/bin/python ../muse-gadget-sdk/esp32/tools/muse/app.py --port "${MUSE_PORT:?Muse のポートを指定}" build/watch-settings.wasm
 ```
 
-PC は [SDK の USB コマンド](https://github.com/meta/muse-gadget-sdk/blob/09963075c537b223af5fca84a35e59fd831d0272/esp32/components/muse_apps/muse_apps.c) で実行中のアプリ名を確認し、Watch Settings のログにある都市番号と 4 項目の選択を読みます。アプリ名は本人確認には使えません。自分で用意した端末とアプリだけを接続してください。アプリは会話の読み取り権限を要求しません。音声や Muse のチャットからの自動設定、時計の無線設定、ファームの書き換えは行いません。
+PC は [SDK の USB コマンド](https://github.com/meta/muse-gadget-sdk/blob/09963075c537b223af5fca84a35e59fd831d0272/esp32/components/muse_apps/muse_apps.c) で実行中のアプリ名を確認し、Watch Settings のログにある都市番号と 4 項目の選択を読みます。アプリ名は本人確認には使えません。自分で用意した端末とアプリだけを接続してください。アプリは会話の読み取り権限を要求しません。確定操作を省く自動設定、時計の無線設定、ファームの書き換えは行いません。
 
 WebAssembly の検査、ボタンとタッチの模擬操作、設定の転送と取り込みを PC でテストしています。実機のタッチ位置や USB 接続中の挙動は未確認です。
+
+### Muse の音声で候補を選ぶ
+
+音声は実験的な入力方法です。録音ボタンと、もう 1 つのボタンまたはタッチ入力を持つ端末で使えます。通常の操作で声を送ることはありません。
+
+1. Send to PC の次の **Voice input** で A を押します。「Hold A to talk」が出たら A を押しながら 1 項目だけ話し、少し待って離します。音声は通常の Muse の音声メモとしてサービスに送られます。個人情報や確認番号は話さないでください。
+2. 15 都市の名前、例えば「東京」「京都の天気」、または「天気オフ」と話せます。通知元は「ビルドをオン」「カレンダーオフ」「Slack をオン」「ディスコードをオフ」のように指定します。
+3. 画面に出た候補を **A で採用、B で取消** します。タッチ画面では左で採用、右で取消です。「Try again」が出たら A で再試行、B で戻ります。採用後も Send to PC と PC での確認・保存が必要です。
+
+[SDK の録音中の字幕](https://github.com/meta/muse-gadget-sdk/blob/09963075c537b223af5fca84a35e59fd831d0272/esp32/components/muse/muse_voice.c#L1325-L1332)を 100 ms 間隔で確認し、録音中に最後に取得できた短い字幕と定型句が一致したときだけ候補にします。字幕は途中で変わる場合があります。字幕が届かない端末ではボタンやタッチを使ってください。アプリは会話履歴を開かず、字幕や Muse の返答を設定ログに書きません。送信する設定は従来と同じ 5 項目です。WebAssembly 上で模擬字幕を使い、取消、録音失敗、長すぎる入力、候補の確定を検査しました。音声認識と端末の録音ボタンの動作は実機未確認です。

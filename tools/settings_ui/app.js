@@ -73,6 +73,7 @@ function status(info) {
   byId("state").textContent = (active ? info.device + "　" : "") + info.message;
   byId("state").classList.toggle("error", info.message.startsWith("接続終了"));
   byId("connect").textContent = active ? "連携を停止" : "連携を開始";
+  if (active && info.device) byId("device").value = info.device;
   byId("device").disabled = active;
 }
 async function init() {

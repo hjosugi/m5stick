@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://api.open-meteo.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>スマホから Plus2 に送る</title>
+<link rel="stylesheet" href="style.css">
+<main>
+  <h1>Plus2 に送る</h1>
+  <p>時計を起動し、データ通信対応の USB ケーブルでつなぎます。接続すると本体が再起動することがあります。</p>
+  <div class="link">
+    <button id="connect">時計に接続</button>
+    <span id="state">未接続</span>
+  </div>
+  <p id="result" role="status">Android の WebUSB 対応ブラウザーで開いてください。</p>
+  <fieldset disabled>
+    <section>
+      <h2>時刻と天気</h2>
+      <button id="sync">日本時間に合わせる</button>
+      <button id="weather">東京の天気を送る</button>
+      <p class="note">天気を送るときだけ、<a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> から東京の気温・湿度・天気を取得します。</p>
+    </section>
+    <section>
+      <h2>短いメモ</h2>
+      <label for="note">全角 9 文字・半角 18 文字相当まで</label>
+      <input id="note" autocomplete="off" maxlength="30" placeholder="例　傘を忘れずに">
+      <button id="send">メモを送る</button>
+      <p class="note">時計で B → A を押すと読めます。5 分後に消えます。</p>
+    </section>
+    <section>
+      <h2>番号の一時表示</h2>
+      <label for="digits">手入力の数字 4〜8 桁</label>
+      <input id="digits" type="password" inputmode="numeric" autocomplete="off" maxlength="8">
+      <button id="number">番号を一度だけ送る</button>
+      <p class="note">USB は平文です。見本の番号で試してください。開いてから 10 秒、未開封で 60 秒後に消えます。</p>
+    </section>
+  </fieldset>
+</main>
+<script src="plus2.js"></script>
+<script src="app.js"></script>
+</html>

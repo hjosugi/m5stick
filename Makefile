@@ -67,3 +67,11 @@ desktop-test:
 
 settings:
 	.local/voice/bin/python -B tools/settings.py
+
+.PHONY: phone-test phone
+phone-test:
+	node --check tools/phone/app.js
+	node tests/phone.mjs
+
+phone:
+	$(PYTHON) -m http.server 8768 --bind 127.0.0.1 --directory tools/phone
