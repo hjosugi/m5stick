@@ -2,11 +2,10 @@
 
 #include <stdint.h>
 
-// Times are monotonic milliseconds since boot. Only saving minutes requests
-// an RTC write. Waking the display consumes the first button gesture.
+// Only the wall clock changes on sync. Both timers use monotonic milliseconds.
 class Watch {
  public:
-  enum Mode { Clock, Hours, Minutes, Stopwatch, Phrases };
+  enum Mode { Clock, Hours, Minutes, Stopwatch, Phrases, Timer, Alarm, Voice, Recording };
   enum Key { TapA, HoldA, TapB, HoldB };
   Mode mode = Clock;
   bool valid = false;
@@ -17,6 +16,11 @@ class Watch {
   unsigned minute = 0;
   unsigned card = 0;
   bool japanese = false;
+  int battery = -1;
+  static constexpr unsigned presets[] = {1, 3, 5, 10, 25};
+  unsigned preset = 1;
+  uint64_t deadline = 0;
+  uint64_t paused = 0;
 
   struct Phrase { const char* english; const char* japanese; };
   static constexpr Phrase phrases[] = {
@@ -46,17 +50,64 @@ class Watch {
 
   bool editing() const { return mode == Hours || mode == Minutes; }
 
+  uint64_t remaining(uint64_t now) const {
+    if (deadline) return now < deadline ? deadline - now : 0;
+    return paused ? paused : presets[preset] * 60000;
+  }
+
+  void wake(uint64_t now) {
+    activity = now;
+    dark = false;
+  }
+
+  bool armVoice(uint64_t now) {
+    if (mode != Clock) return false;
+    wake(now);
+    mode = Voice;
+    return true;
+  }
+
   void idle(uint64_t now) {
+    if (deadline && now >= deadline) {
+      deadline = 0;
+      mode = Alarm;
+      wake(now);
+    }
     if (now - activity >= 15000) {
-      if (editing() || mode == Phrases) mode = Clock;
+      if (editing() || mode == Phrases || mode == Voice) mode = Clock;
       dark = true;
     }
   }
 
   bool press(Key key, uint64_t now) {
-    activity = now;
-    if (dark) {
-      dark = false;
+    const bool due = deadline && now >= deadline;
+    idle(now);
+    const bool waking = dark;
+    wake(now);
+    if (waking || due) return false;
+    if (mode == Voice) {
+      mode = key == HoldA ? Recording : Clock;
+    } else if (mode == Alarm) {
+      mode = Clock;
+    } else if (mode == Timer) {
+      if (key == TapA) {
+        if (deadline) {
+          paused = remaining(now);
+          deadline = 0;
+        } else {
+          deadline = now + remaining(now);
+          paused = 0;
+        }
+      } else if (key == TapB) {
+        mode = Clock;
+      } else if (key == HoldA) {
+        paused = deadline = 0;
+      } else if (deadline) {
+        mode = Stopwatch;
+      } else {
+        paused = 0;
+        preset = (preset + 1) % (sizeof presets / sizeof presets[0]);
+      }
     } else if (editing()) {
       if (key == HoldA) {
         mode = Clock;
@@ -90,10 +141,12 @@ class Watch {
         mode = Phrases;
         japanese = false;
       } else if (key == TapB) {
-        mode = Stopwatch;
+        mode = (deadline || paused) ? Timer : Stopwatch;
       } else if (key == HoldB) {
         flipped = !flipped;
       }
+    } else if (mode != Stopwatch) {
+      return false;
     } else if (key == TapA) {
       if (running) total += now - started;
       else started = now;
@@ -102,6 +155,8 @@ class Watch {
       total = 0;
     } else if (key == TapB) {
       mode = Clock;
+    } else if (key == HoldB) {
+      mode = Timer;
     }
     return false;
   }

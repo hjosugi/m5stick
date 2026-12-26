@@ -11,7 +11,20 @@ void renderFace(Canvas& face, const Watch& watch, bool useRtc, uint64_t now) {
   char label[24] = "SET TIME";
   const char* hint = "Hold A: set";
   int scale = wide ? 7 : 5;
-  if (watch.mode == Watch::Phrases) {
+  if (watch.mode == Watch::Voice || watch.mode == Watch::Recording) {
+    const bool recording = watch.mode == Watch::Recording;
+    snprintf(label, sizeof label, "USB MIC");
+    snprintf(value, sizeof value, "%s", recording ? "REC" : "READY");
+    hint = recording ? "Release A to end" : "Hold A   B:cancel";
+  } else if (watch.mode == Watch::Timer || watch.mode == Watch::Alarm) {
+    const bool done = watch.mode == Watch::Alarm;
+    unsigned s = done ? 0 : (watch.remaining(now) + 999) / 1000;
+    snprintf(label, sizeof label, "%s", done ? "TIME UP" : watch.deadline ? "COUNTDOWN" :
+             watch.paused ? "PAUSED" : "TIMER");
+    snprintf(value, sizeof value, "%02u:%02u", s / 60, s % 60);
+    hint = done ? "A or B to dismiss" : watch.deadline ? "A:pause  B:clock" :
+           watch.paused ? "A:go  Hold A:reset" : "A:go  Hold B:mins";
+  } else if (watch.mode == Watch::Phrases) {
     snprintf(label, sizeof label, "%s  %u/%u", watch.japanese ? "JP" : "EN",
              watch.card + 1, Watch::count);
     hint = "A:flip  B:next";
@@ -29,12 +42,17 @@ void renderFace(Canvas& face, const Watch& watch, bool useRtc, uint64_t now) {
     } else {
       snprintf(value, sizeof value, "100h+");
     }
-    hint = watch.running ? "A:stop  B:clock" : "A:go  Hold A:reset";
+    hint = watch.running ? "A:stop  B:clock" :
+           elapsed ? "A:go  Hold A:reset" : "A:go  Hold B:timer";
   } else if (watch.valid) {
     const unsigned s = watch.seconds(now);
     snprintf(label, sizeof label, "%s    %02us", useRtc ? "RTC" : "RAM", s % 60);
     snprintf(value, sizeof value, "%02u:%02u", s / 3600, s / 60 % 60);
-    hint = watch.running ? "A:EN  B:running" : "A:EN  B:stopwatch";
+    if (watch.battery >= 0 && watch.battery <= 100) {
+      snprintf(label, sizeof label, "%s   %02us   %d%%", useRtc ? "RTC" : "RAM", s % 60, watch.battery);
+    }
+    hint = watch.deadline ? "A:EN  B:timer" : watch.paused ? "A:EN  B:paused" :
+           watch.running ? "A:EN  B:running" : "A:EN  B:stopwatch";
   }
   face.fillScreen(TFT_BLACK);
   face.setTextDatum(lgfx::textdatum_t::middle_center);

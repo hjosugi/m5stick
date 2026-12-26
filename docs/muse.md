@@ -1,6 +1,17 @@
 # M5Stick で Muse と時計を使う
 
-**初めに機種を確認します。** [Meta 公式 SDK](https://github.com/meta/muse-gadget-sdk/tree/09963075c537b223af5fca84a35e59fd831d0272/esp32) に StickS3 と StickC Plus2 のボード設定があります。初代 StickC、Plus、Plus SE は 4 MB Flash で、この2つの設定が使う 8 MB の配置とは合いません。手持ちの 4 MB 機には [Arduino の時計](watch.md) をおすすめします。
+**初めに機種を確認します。** [Meta 公式 SDK](https://github.com/meta/muse-gadget-sdk/tree/09963075c537b223af5fca84a35e59fd831d0272/esp32) に StickS3 と StickC Plus2 のボード設定があります。初代 StickC、Plus、Plus SE は 4 MB Flash で、この2つの設定が使う 8 MB の配置とは合いません。手持ちの 4 MB 機で文字起こしを試すには、[Arduino の時計](watch.md)と [USB 音声メモ](usb.md)を使えます。
+
+## 話す場所で機器を選ぶ
+
+| 場所と目的 | まず試す構成 | 操作と制約 |
+| --- | --- | --- |
+| PC の前で日本語のメモを取る | 手持ちの StickC / Plus と [USB 音声メモ](usb.md) | A 長押しで録音。認識は PC 内で行い、結果は PC の端末に出る |
+| 外出先で手首から質問する | StickS3 と 2.4 GHz のテザリング | 前面ボタンで送信。音声で返事を聞く場合は通話を有効にする |
+| 机で近くから話す | [CoreS3](https://github.com/meta/muse-gadget-sdk/blob/09963075c537b223af5fca84a35e59fd831d0272/esp32/devices/README.md#L624-L635) または [Stack-Chan](https://github.com/meta/muse-gadget-sdk/blob/09963075c537b223af5fca84a35e59fd831d0272/esp32/devices/m5stack-stackchan.md) | 内蔵マイクで試す。CoreS3 は PWR 長押し、Stack-Chan は画面のマイクからも操作できる |
+| 離れた場所から呼びかける | [reSpeaker XVF3800 と XIAO ESP32-S3](https://github.com/meta/muse-gadget-sdk/blob/09963075c537b223af5fca84a35e59fd831d0272/esp32/devices/seeed-respeaker-xvf3800.md) | 実験的対応。XIAO 搭載版、XMOS の 16 kHz I²S スレーブ版ファーム、音を出すにはスピーカーが必要。待ち受けは USB で有効化する。エコー除去経路が未検証のため通話は半二重 |
+
+認識精度や集音距離はこのプロジェクトでは比較していません。候補を比べるときは同じ短い質問を各距離で繰り返し、呼びかけを検出した回数と質問が正しく伝わった回数を分けて記録すると、改善すべき箇所が分かります。
 
 ## 使う前に知っておくこと
 
@@ -78,7 +89,7 @@ MUSE_CALLS=1 bash build-muse.sh ../muse-gadget-sdk s3-206
 make muse-test SDK=../muse-gadget-sdk
 ```
 
-Clang（wasm32）、wasm-ld、Python 3、Node.js が必要です。SDK の `build.py` が提供する検査に加え、Node.js でモジュールを実行し、日時未同期、日本時間の年越し、録音・思考・発話・エラー表示、側面ボタンの終了を模擬します。SDK は信頼できる上記の版を指定してください。
+Clang（wasm32）、wasm-ld、Python 3、Node.js が必要です。SDK の `build.py` が提供する検査に加え、Node.js でモジュールを実行し、日時未同期、日本時間の日付と曜日、うるう日、年越し、復帰時の更新、録音・思考・発話・エラー表示、側面ボタンの終了を模擬します。SDK は信頼できる上記の版を指定してください。
 
 本体で試すには、アプリ対応版の Muse を導入してメニューの Run apps を有効にします。PC 側の Python に `pyserial` を用意し、対象ポートを確認してから以下を実行します。USB 経由で時計アプリを一時実行するコマンドです。
 
@@ -86,6 +97,6 @@ Clang（wasm32）、wasm-ld、Python 3、Node.js が必要です。SDK の `buil
 python3 ../muse-gadget-sdk/esp32/tools/muse/app.py --port "${PORT:?対象ポートを設定}" build/jst-clock.wasm
 ```
 
-- 時刻未同期なら `--:--`、同期後は UTC に9時間を足して日本時間を表示します。独立 RTC からの読み取りはしていません。
+- 時刻未同期なら `--:--`、同期後は UTC に9時間を足して日本時間の日付・曜日・時刻を表示します。画面が復帰したときと接続が変わったときにも表示を更新します。独立 RTC からの読み取りはしていません。
 - 前面ボタンはファームの録音操作に渡します。時計は録音中などの状態を英語で示します。側面ボタンで終了して通常の Muse 画面に戻ります。時計アプリ自体は会話本文を読まず、録音データも保持しません。
 - 8 MB 版の[標準配置](https://github.com/meta/muse-gadget-sdk/blob/09963075c537b223af5fca84a35e59fd831d0272/esp32/components/muse_apps/AGENTS.md)にはアプリ保存領域がありません。再起動後は再度読み込んでください。常時表示や自動起動は行いません。

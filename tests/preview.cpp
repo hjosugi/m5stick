@@ -38,6 +38,7 @@ void check(int width, int height) {
 
   paint();
   watch.sync(0, 0);
+  watch.battery = 100;
   paint(0);
   watch.mode = Watch::Hours;
   paint();
@@ -53,18 +54,40 @@ void check(int width, int height) {
   }
   watch.mode = Watch::Stopwatch;
   paint();
+  watch.wake(45000000);
   watch.press(Watch::TapA, 45000000);
   paint(2);
+  watch.press(Watch::TapA, 45296000);
+  paint();
 
-  char path[64];
-  snprintf(path, sizeof path, "build/watch-%d.png", width);
-  size_t len = 0;
-  void* png = strip.createPng(&len, 0, 0, strip.width(), strip.height());
-  assert(png && len);
-  FILE* out = fopen(path, "wb");
-  assert(out && fwrite(png, 1, len, out) == len);
-  fclose(out);
-  free(png);
+  auto save = [&](const char* name) {
+    char path[64];
+    snprintf(path, sizeof path, "build/%s-%d.png", name, width);
+    size_t len = 0;
+    void* png = strip.createPng(&len, 0, 0, strip.width(), strip.height());
+    assert(png && len);
+    FILE* out = fopen(path, "wb");
+    assert(out && fwrite(png, 1, len, out) == len);
+    fclose(out);
+    free(png);
+  };
+  save("watch");
+
+  watch = Watch{};
+  watch.mode = Watch::Timer;
+  paint();
+  watch.wake(45280000);
+  watch.press(Watch::TapA, 45280000);
+  paint(0);
+  watch.press(Watch::TapA, 45290000);
+  paint();
+  watch.mode = Watch::Alarm;
+  paint();
+  watch.mode = Watch::Voice;
+  paint(1);
+  watch.mode = Watch::Recording;
+  paint(2);
+  save("usb");
 }
 
 int main() {

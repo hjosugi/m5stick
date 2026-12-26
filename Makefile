@@ -45,3 +45,10 @@ preview:
 		$(LGFX)/v1/platforms/sdl/common.cpp $(LGFX)/v1/panel/Panel_Device.cpp \
 		build/preview-obj/*.o -lSDL2 -o build/preview
 	./build/preview
+
+PYTHON ?= python3
+.PHONY: voice-test
+voice-test:
+	mkdir -p build
+	$(CXX) -std=c++17 -Wall -Wextra -Werror -pedantic tests/encode.cpp -o build/encode
+	$(PYTHON) -B tests/usb.py

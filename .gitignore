@@ -8,3 +8,7 @@ build/
 *.map
 *.wasm
 __pycache__/
+
+# Local voice memos
+*.wav
+*.pcm

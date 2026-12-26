@@ -1,8 +1,83 @@
 #include <cassert>
 #include <cstring>
+#include <initializer_list>
 #include "../examples/WristClock/Watch.h"
+#include "../examples/WristClock/Usb.h"
+
+void testTimer() {
+  Watch w;
+  w.press(Watch::TapB, 0);
+  w.press(Watch::TapA, 100);
+  w.press(Watch::HoldB, 900);
+  assert(w.mode == Watch::Timer && w.remaining(900) == 180000);
+  for (unsigned minutes : {5u, 10u, 25u, 1u}) {
+    w.press(Watch::HoldB, 1000);
+    assert(w.remaining(1000) == minutes * 60000);
+  }
+  w.press(Watch::TapA, 2000);
+  w.press(Watch::HoldB, 3000);
+  assert(w.mode == Watch::Stopwatch && w.remaining(3000) == 59000);
+  w.press(Watch::HoldB, 3800);
+  w.press(Watch::TapA, 4000);
+  w.press(Watch::TapB, 5000);
+  w.idle(20000);
+  assert(w.dark && w.mode == Watch::Clock && w.remaining(20000) == 58000);
+  w.press(Watch::TapB, 21000);
+  w.press(Watch::TapB, 22000);
+  assert(w.mode == Watch::Timer);
+  w.press(Watch::TapA, 23000);
+  w.sync(86399, 23000);
+  w.press(Watch::TapB, 23200);
+  w.idle(80999);
+  assert(w.dark && w.remaining(80999) == 1);
+  w.idle(81000);
+  assert(!w.dark && w.mode == Watch::Alarm && !w.deadline && !w.paused);
+  assert(w.elapsed(81000) == 80900 && w.seconds(81000) == 57);
+  w.press(Watch::TapA, 82000);
+  assert(w.mode == Watch::Clock);
+  w.press(Watch::TapB, 83000);
+  w.press(Watch::HoldB, 84000);
+  w.press(Watch::TapA, 85000);
+  w.press(Watch::HoldA, 86000);
+  assert(!w.deadline && !w.paused && w.remaining(87000) == 60000);
+  w.press(Watch::TapA, 88000);
+  w.press(Watch::TapB, 148000);
+  assert(w.mode == Watch::Alarm);
+}
+
+void testUsb() {
+  assert(UsbLine::seconds("WC TIME 000000") == 0);
+  assert(UsbLine::seconds("WC TIME 235959") == 86399);
+  for (auto bad : {"", "WC TIME 240000", "WC TIME 126000", "WC TIME 000060",
+                   "WC TIME 1200", "WC TIME 120000x", "WC TIME 0-0000"})
+    assert(UsbLine::seconds(bad) == -1);
+  UsbLine usb;
+  for (int i = 0; i < 30; ++i) assert(!usb.feed('a'));
+  assert(!usb.feed('\n'));
+  assert(!usb.feed(0));
+  assert(!usb.feed('\n'));
+  for (const char* p = "WC VOICE"; *p; ++p) assert(!usb.feed(*p));
+  assert(!strcmp(usb.feed('\n'), "WC VOICE"));
+
+  Watch w;
+  assert(w.armVoice(100) && !w.armVoice(200));
+  w.press(Watch::TapB, 300);
+  assert(w.mode == Watch::Clock);
+  assert(w.armVoice(400));
+  w.press(Watch::HoldA, 15400);
+  assert(w.mode == Watch::Clock);
+  w.press(Watch::HoldA, 16400);
+  assert(w.editing() && !w.armVoice(16500));
+  w.press(Watch::HoldA, 17400);
+  w.idle(33000);
+  assert(w.dark && w.armVoice(34000) && !w.dark);
+  w.press(Watch::HoldA, 35000);
+  assert(w.mode == Watch::Recording);
+}
 
 int main() {
+  testTimer();
+  testUsb();
   Watch w;
   assert(!w.valid);
   w.sync(86400, 0);
