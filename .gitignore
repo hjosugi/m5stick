@@ -1,0 +1,10 @@
+.env
+.env.*
+.local/
+.arduino/
+build/
+*.bin
+*.elf
+*.map
+*.wasm
+__pycache__/
