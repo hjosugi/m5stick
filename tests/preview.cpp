@@ -88,6 +88,19 @@ void check(int width, int height) {
   watch.mode = Watch::Recording;
   paint(2);
   save("usb");
+
+  watch = Watch{};
+  assert(watch.armVoice(45290000, true));
+  paint();
+  watch.press(Watch::HoldA, 45291000);
+  paint();
+  watch.finishVoice(true, 45292000);
+  paint(0);
+  assert(watch.propose(180, 45293000));
+  paint(1);
+  watch.press(Watch::TapA, 45294000);
+  paint(2);
+  save("timer");
 }
 
 int main() {

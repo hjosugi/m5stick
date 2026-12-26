@@ -10,7 +10,7 @@ import tempfile
 import unittest
 import wave
 from array import array
-from contextlib import ExitStack
+from contextlib import ExitStack, redirect_stdout
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -33,6 +33,38 @@ def encode(pcm):
 
 
 class TestUsb(unittest.TestCase):
+    def test_japanese_timer(self):
+        for text, seconds in {
+            "タイマーを3分に設定してください。": 180,
+            "１分３０秒のタイマー": 90,
+            "タイマー二十五分": 1500,
+            "一分半": 90,
+            "十秒": 10,
+            "59 分 59 秒": 3599,
+            "タイマーを、3分にセットして": 180,
+        }.items():
+            self.assertEqual(watch.timer_seconds(text), seconds, text)
+        for bad in ("", "タイマー", "今何時", "3分じゃなくて5分", "3分タイマーをキャンセル",
+                    "3分に設定しないで", "60分", "0秒", "1分60秒", "一分半二秒", "1.5分",
+                    "タイマーを3分に設定してください。電源を切って"):
+            with self.assertRaises(ValueError, msg=bad):
+                watch.timer_seconds(bad)
+
+    def test_timer_ack(self):
+        for reply, expected in [(b"WC START 180", "開始しました"), (b"WC CANCEL", "取り消しました")]:
+            port = Port(b"WC CONFIRM 180\n" + reply + b"\n")
+            with redirect_stdout(io.StringIO()) as messages:
+                watch.confirm_timer(port, "三分")
+            self.assertIn(expected, messages.getvalue())
+            self.assertEqual(port.commands, [b"WC TIMER 180\n"])
+        port = Port(b"WC CONFIRM 120\n")
+        with self.assertRaises(ValueError):
+            watch.confirm_timer(port, "3分")
+        port = Port(b"")
+        with self.assertRaises(ValueError):
+            watch.confirm_timer(port, "このタイマーを止めて")
+        self.assertEqual(port.commands, [])
+
     def test_ambiguous_ports(self):
         ports = [SimpleNamespace(device=f"port{i}", vid=0x303a, pid=0x1001) for i in range(2)]
         ports.append(SimpleNamespace(device="other", vid=None, pid=None))

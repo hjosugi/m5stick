@@ -11,9 +11,17 @@ void renderFace(Canvas& face, const Watch& watch, bool useRtc, uint64_t now) {
   char label[24] = "SET TIME";
   const char* hint = "Hold A: set";
   int scale = wide ? 7 : 5;
-  if (watch.mode == Watch::Voice || watch.mode == Watch::Recording) {
+  if (watch.mode == Watch::Recognizing) {
+    snprintf(label, sizeof label, "VOICE TIMER");
+    snprintf(value, sizeof value, "WAIT");
+    hint = "B:cancel";
+  } else if (watch.mode == Watch::Confirm) {
+    snprintf(label, sizeof label, "SET TIMER?");
+    snprintf(value, sizeof value, "%02u:%02u", watch.proposed / 60, watch.proposed % 60);
+    hint = "A:start  B:cancel";
+  } else if (watch.mode == Watch::Voice || watch.mode == Watch::Recording) {
     const bool recording = watch.mode == Watch::Recording;
-    snprintf(label, sizeof label, "USB MIC");
+    snprintf(label, sizeof label, "%s", watch.voiceTimer ? "VOICE TIMER" : "USB MIC");
     snprintf(value, sizeof value, "%s", recording ? "REC" : "READY");
     hint = recording ? "Release A to end" : "Hold A   B:cancel";
   } else if (watch.mode == Watch::Timer || watch.mode == Watch::Alarm) {

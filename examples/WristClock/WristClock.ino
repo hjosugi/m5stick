@@ -55,6 +55,7 @@ const char* boardName() {
 
 void command(const char* line) {
   const int seconds = UsbLine::seconds(line);
+  const bool timer = !strcmp(line, "WC VOICE TIMER");
   if (!strcmp(line, "WC STATUS")) {
     battery();
     Serial.printf("WC STATUS %s %s %d %d\n", boardName(), useRtc ? "RTC" : "RAM",
@@ -65,11 +66,16 @@ void command(const char* line) {
     saveTime(seconds);
     Serial.printf("WC TIME %s %u\n", useRtc ? "RTC" : "RAM", watch.seconds(nowMs()));
     refreshAt = 0;
-  } else if (!strcmp(line, "WC VOICE") && M5.Mic.isEnabled() &&
-             M5.BtnA.isReleased() && M5.BtnB.isReleased() && watch.armVoice(nowMs())) {
+  } else if ((timer || !strcmp(line, "WC VOICE")) && M5.Mic.isEnabled() &&
+             M5.BtnA.isReleased() && M5.BtnB.isReleased() && watch.armVoice(nowMs(), timer)) {
     Serial.println("WC READY");
     refreshAt = 0;
-  } else if (!strcmp(line, "WC CANCEL") && watch.mode == Watch::Voice) {
+  } else if (watch.propose(UsbLine::timerSeconds(line), nowMs())) {
+    // A press already in progress must not confirm a newly displayed time.
+    waitForRelease = true;
+    Serial.printf("WC CONFIRM %u\n", watch.proposed);
+    refreshAt = 0;
+  } else if (!strcmp(line, "WC CANCEL") && watch.awaitingInput()) {
     watch.mode = Watch::Clock;
     refreshAt = 0;
   } else {
@@ -122,8 +128,7 @@ void recordVoice() {
   if (ok && frames) Serial.printf("WC END %u\n", frames);
   else Serial.println("WC CANCEL");
   waitForRelease = true;
-  watch.mode = Watch::Clock;
-  watch.wake(nowMs());
+  watch.finishVoice(ok && frames, nowMs());
   refreshAt = 0;
 }
 
@@ -151,7 +156,7 @@ void loop() {
   const uint64_t now = nowMs();
   const bool wasDark = watch.dark;
   const bool wasFlipped = watch.flipped;
-  const bool armed = watch.mode == Watch::Voice;
+  const bool awaiting = watch.awaitingInput();
   if (waitForRelease) {
     waitForRelease = M5.BtnA.isPressed() || M5.BtnB.isPressed();
   } else if (M5.BtnA.wasClicked()) handle(Watch::TapA, now);
@@ -168,8 +173,10 @@ void loop() {
   for (int i = 0; i < 64 && Serial.available(); ++i) {
     if (const char* line = usb.feed(Serial.read())) command(line);
   }
-  if (armed && watch.mode != Watch::Voice && watch.mode != Watch::Recording)
-    Serial.println("WC CANCEL");
+  if (awaiting && !watch.awaitingInput() && watch.mode != Watch::Recording) {
+    if (watch.mode == Watch::Timer) Serial.printf("WC START %u\n", watch.proposed);
+    else Serial.println("WC CANCEL");
+  }
   if (wasFlipped != watch.flipped) M5.Display.setRotation(watch.flipped ? 3 : 1);
   if (watch.dark) {
     if (!wasDark) M5.Display.setBrightness(0);

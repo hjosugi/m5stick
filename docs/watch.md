@@ -1,6 +1,6 @@
 # 通信を使わない腕時計
 
-[WristClock](../examples/WristClock/WristClock.ino) は腕時計、タイマー、ストップウォッチ、旅行用の日英フレーズ帳を1つにまとめた Arduino スケッチです。手首の向きに合わせて上下を反転できます。Wi-Fi、Bluetooth、IMU、スピーカーは使いません。マイクが動くのは [USB 音声メモ](usb.md)の録音時だけです。Muse を使いたいときは [JST Clock](muse.md) を参照してください。
+[WristClock](../examples/WristClock/WristClock.ino) は腕時計、タイマー、ストップウォッチ、旅行用の日英フレーズ帳を1つにまとめた Arduino スケッチです。手首の向きに合わせて上下を反転できます。Wi-Fi、Bluetooth、IMU、スピーカーは使いません。マイクが動くのは [USB 音声メモ・音声タイマー](usb.md)の録音時だけです。Muse を使いたいときは [JST Clock](muse.md) を参照してください。
 
 初代 StickC の 160×80 画面を横向きにした表示見本です。実際の描画関数とフォントを使って PC 上で出力しています。
 
@@ -26,6 +26,10 @@
 満了すると消灯中も画面が点き、`TIME UP` と表示します。**通知は画面のみで、音や振動は出ません。** 15 秒後に再び消灯します。通知は確認するまで残ります。タイマーとストップウォッチは時刻合わせの影響を受けず、電源断や再起動でリセットされます。
 
 ![タイマー動作中、USB マイク待機、A 長押し中の表示見本](usb-160.png)
+
+PC と USB でつなぐと、[音声タイマー](usb.md#声でタイマーをかける)で「1 分 30 秒」のように細かい時間を指定できます。表示された時間を確認し、A を押して開始します。
+
+![初代 StickC の表示見本。認識待ち、3 分の確認、計測中](timer-160.png)
 
 ### 時計の表示と消灯
 
@@ -70,7 +74,7 @@ Linux では SDL2 開発用ヘッダーと M5GFX があれば `make preview` で
 make preview GFX="$ARDUINO_DIRECTORIES_USER/libraries/M5GFX/src"
 ```
 
-出力は `build/watch-160.png`、`build/watch-240.png`、`build/usb-160.png`、`build/usb-240.png` です。液晶の発色、明るさ、ボタンの感触は実機で確認してください。
+出力は `build/watch-160.png`、`build/watch-240.png`、`build/usb-160.png`、`build/usb-240.png`、`build/timer-160.png`、`build/timer-240.png` です。液晶の発色、明るさ、ボタンの感触は実機で確認してください。
 
 ## 実機で確かめる順序
 

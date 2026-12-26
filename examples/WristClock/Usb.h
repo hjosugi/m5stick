@@ -19,6 +19,18 @@ class UsbLine {
     return nullptr;
   }
 
+  static unsigned timerSeconds(const char* command) {
+    if (strncmp(command, "WC TIMER ", 9)) return 0;
+    const char* digits = command + 9;
+    if (*digits == '0' || strlen(digits) > 4) return 0;
+    unsigned n = 0;
+    for (; *digits; ++digits) {
+      if (*digits < '0' || *digits > '9') return 0;
+      n = n * 10 + (*digits - '0');
+    }
+    return n < 3600 ? n : 0;
+  }
+
   static int seconds(const char* command) {
     if (strncmp(command, "WC TIME ", 8) || strlen(command) != 14) return -1;
     int value = 0;

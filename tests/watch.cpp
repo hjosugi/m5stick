@@ -46,6 +46,11 @@ void testTimer() {
 }
 
 void testUsb() {
+  assert(UsbLine::timerSeconds("WC TIMER 3599") == 3599);
+  assert(UsbLine::timerSeconds("WC TIMER 1") == 1);
+  for (auto bad : {"", "WC TIMER ", "WC TIMER -1", "WC TIMER 0", "WC TIMER 01",
+                   "WC TIMER 3600", "WC TIMER 00001", "WC TIMER 3s", "WC START 3"})
+    assert(UsbLine::timerSeconds(bad) == 0);
   assert(UsbLine::seconds("WC TIME 000000") == 0);
   assert(UsbLine::seconds("WC TIME 235959") == 86399);
   for (auto bad : {"", "WC TIME 240000", "WC TIME 126000", "WC TIME 000060",
@@ -73,11 +78,59 @@ void testUsb() {
   assert(w.dark && w.armVoice(34000) && !w.dark);
   w.press(Watch::HoldA, 35000);
   assert(w.mode == Watch::Recording);
+  w.finishVoice(true, 36000);
+  assert(w.mode == Watch::Clock && !w.propose(60, 36001));
+}
+
+void testVoiceTimer() {
+  Watch w;
+  const auto speak = [&](uint64_t now) {
+    assert(w.armVoice(now, true));
+    w.press(Watch::HoldA, now + 1000);
+    assert(w.mode == Watch::Recording);
+    w.finishVoice(true, now + 2000);
+    assert(w.mode == Watch::Recognizing && !w.deadline);
+  };
+  // A stalled recognizer must not block other uses indefinitely.
+  Watch timeout;
+  assert(timeout.armVoice(0, true));
+  timeout.press(Watch::HoldA, 1000);
+  timeout.finishVoice(true, 2000);
+  assert(!timeout.propose(1, 2000 + Watch::recognitionMs));
+  timeout.idle(2000 + Watch::recognitionMs);
+  assert(!timeout.deadline && timeout.mode == Watch::Clock);
+  speak(0);
+  assert(!w.propose(0, 3000) && !w.propose(3600, 3500));
+  w.idle(32000);
+  assert(w.propose(1, 32001));
+  w.press(Watch::TapB, 32500);
+  speak(33000);
+  assert(w.propose(180, 36000));
+  assert(!w.propose(300, 36001));
+  w.press(Watch::TapA, 51000);
+  assert(!w.deadline && w.mode == Watch::Clock);
+  speak(52000);
+  assert(w.propose(180, 55000));
+  w.press(Watch::TapB, 56000);
+  assert(!w.deadline && w.mode == Watch::Clock);
+  speak(57000);
+  assert(w.propose(90, 60000));
+  assert(w.mode == Watch::Confirm && !w.deadline);
+  w.press(Watch::TapA, 61000);
+  assert(w.mode == Watch::Timer && w.remaining(62000) == 89000);
+  w.press(Watch::TapB, 63000);
+  assert(!w.armVoice(64000, true));
+  w.press(Watch::TapB, 65000);
+  w.press(Watch::TapA, 66000);
+  w.press(Watch::TapB, 67000);
+  assert(!w.armVoice(68000, true) && w.paused == 85000);
+  assert(w.armVoice(69000));  // An ordinary voice memo is independent.
 }
 
 int main() {
   testTimer();
   testUsb();
+  testVoiceTimer();
   Watch w;
   assert(!w.valid);
   w.sync(86400, 0);

@@ -1,4 +1,4 @@
-"""USB controls for WristClock. No network, implicit recordings or port discovery."""
+"""USB controls for WristClock. Only open the port specified by the user."""
 
 import argparse
 import binascii
@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 import wave
 from datetime import datetime
 from pathlib import Path
@@ -121,13 +122,63 @@ def load_model(directory):
     return WhisperModel(str(directory.resolve()), device="cpu", compute_type="int8", local_files_only=True)
 
 
-def transcribe(model, pcm):
+def transcribe(model, pcm, *, timer=False):
     # Already mono at Whisper's sampling rate. No file decoder is needed.
     import numpy as np
 
     samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
-    segments, _ = model.transcribe(samples, language="ja", vad_filter=True)
+    # A short duration needs only one decoding pass. Keep the normal search
+    # for free-form voice memos.
+    options = {"beam_size": 1, "temperature": 0.0} if timer else {}
+    segments, _ = model.transcribe(samples, language="ja", vad_filter=True, **options)
     return "".join(segment.text for segment in segments).strip()
+
+
+def timer_seconds(text):
+    """Accept a single Japanese duration. Never interpret a transcript as code."""
+    text = unicodedata.normalize("NFKC", text)
+    text = re.sub(r"\s+", "", text).rstrip("。.!！")
+    digits = "一二三四五六七八九"
+    number = rf"(?:[0-9]{{1,2}}|[{digits}]?十[{digits}]?|[{digits}])"
+    match = re.fullmatch(
+        rf"(?:タイマー[をは]?、?)?(?:({number})分(半)?)?(?:({number})秒)?"
+        r"(?:(?:の)?タイマー)?(?:に|で|を)?(?:セット|設定|開始)?(?:して)?(?:ください|下さい|お願い(?:します)?)?",
+        text,
+    )
+    if not match or not (match[1] or match[3]) or (match[2] and match[3]):
+        raise ValueError("時間を一つだけ指定してください。例「3分のタイマー」「1分30秒」")
+
+    def value(token):
+        if not token:
+            return 0
+        if token.isdecimal():
+            return int(token)
+        if "十" in token:
+            tens, units = token.split("十")
+            return (value(tens) or 1) * 10 + value(units)
+        return digits.index(token) + 1
+
+    minutes = value(match[1])
+    seconds = 30 if match[2] else value(match[3])
+    duration = minutes * 60 + seconds
+    if duration == 0 or minutes >= 60 or seconds >= 60:
+        raise ValueError("1 秒から 59 分 59 秒までを分と秒で指定してください")
+    return duration
+
+
+def confirm_timer(port, text):
+    seconds = timer_seconds(text)
+    send(port, f"TIMER {seconds}")
+    if line(port, 2) != f"WC CONFIRM {seconds}".encode():
+        raise ValueError("本体でタイマーの候補を確認できませんでした")
+    print(f"{seconds // 60:02}:{seconds % 60:02}　本体の A で開始、B で取消", flush=True)
+    reply = line(port, 17)
+    if reply == b"WC CANCEL":
+        print("タイマーを取り消しました")
+    elif reply == f"WC START {seconds}".encode():
+        print("タイマーを開始しました")
+    else:
+        raise ValueError("開始状態を確認できません。本体の表示を確認してください")
 
 
 def main():
@@ -140,6 +191,8 @@ def main():
     voice = commands.add_parser("voice", help="本体の A 長押しで 1 回だけ録音")
     voice.add_argument("--wav", type=Path, help="新規 WAV ファイルに保存")
     voice.add_argument("--model", type=Path, help="ローカルの faster-whisper で日本語を認識")
+    timer = commands.add_parser("timer", help="日本語でタイマーの時間を指定し、本体の A で開始")
+    timer.add_argument("--model", type=Path, required=True, help="ローカルの faster-whisper モデル")
     args = parser.parse_args()
     if args.action == "ports":
         from serial.tools import list_ports
@@ -154,8 +207,8 @@ def main():
             parser.error("音声の使い道を --wav または --model で選んでください")
         if args.wav and (args.wav.exists() or not args.wav.parent.is_dir()):
             parser.error("既存ディレクトリ内の新しいファイル名を指定してください")
-        if args.model:
-            model = load_model(args.model)
+    if args.action in ("voice", "timer") and args.model:
+        model = load_model(args.model)
 
     import serial
 
@@ -169,13 +222,19 @@ def main():
         if args.action == "sync":
             print(sync(port, datetime.now()))
             return
-        send(port, "VOICE")
+        is_timer = args.action == "timer"
+        send(port, "VOICE TIMER" if is_timer else "VOICE")
         if line(port, 2) != b"WC READY":
-            raise ValueError("マイク待機に失敗しました。時計画面でボタンを離してください")
+            raise ValueError("時計画面でボタンを離してください。音声タイマーには未使用のタイマーが必要です")
         print("本体の A を長押しし、REC が出たら話してください。離すと終了、B で取消", flush=True)
         try:
             pcm = receive(port)
-        except (KeyboardInterrupt, ValueError, ImportError):
+            if is_timer:
+                text = transcribe(model, pcm, timer=True)
+                print(text or "音声を認識できませんでした")
+                confirm_timer(port, text)
+                return
+        except (KeyboardInterrupt, ValueError, ImportError, RuntimeError):
             send(port, "CANCEL")
             raise
     if args.wav:

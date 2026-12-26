@@ -5,7 +5,8 @@
 // Only the wall clock changes on sync. Both timers use monotonic milliseconds.
 class Watch {
  public:
-  enum Mode { Clock, Hours, Minutes, Stopwatch, Phrases, Timer, Alarm, Voice, Recording };
+  enum Mode { Clock, Hours, Minutes, Stopwatch, Phrases, Timer, Alarm, Voice, Recording,
+              Recognizing, Confirm };
   enum Key { TapA, HoldA, TapB, HoldB };
   Mode mode = Clock;
   bool valid = false;
@@ -21,6 +22,10 @@ class Watch {
   unsigned preset = 1;
   uint64_t deadline = 0;
   uint64_t paused = 0;
+  // A CPU-only recognizer can take over a minute under load.
+  static constexpr unsigned recognitionMs = 120000;
+  bool voiceTimer = false;
+  unsigned proposed = 0;
 
   struct Phrase { const char* english; const char* japanese; };
   static constexpr Phrase phrases[] = {
@@ -60,12 +65,30 @@ class Watch {
     dark = false;
   }
 
-  bool armVoice(uint64_t now) {
-    if (mode != Clock) return false;
+  bool armVoice(uint64_t now, bool timer = false) {
+    if (mode != Clock || (timer && (deadline || paused))) return false;
     wake(now);
+    voiceTimer = timer;
     mode = Voice;
     return true;
   }
+
+  void finishVoice(bool success, uint64_t now) {
+    wake(now);
+    mode = success && voiceTimer ? Recognizing : Clock;
+    voiceTimer = false;
+  }
+
+  bool propose(unsigned seconds, uint64_t now) {
+    if (mode != Recognizing || now - activity >= recognitionMs || seconds == 0 ||
+        seconds >= 3600 || deadline || paused) return false;
+    wake(now);
+    proposed = seconds;
+    mode = Confirm;
+    return true;
+  }
+
+  bool awaitingInput() const { return mode == Voice || mode == Recognizing || mode == Confirm; }
 
   void idle(uint64_t now) {
     if (deadline && now >= deadline) {
@@ -73,8 +96,8 @@ class Watch {
       mode = Alarm;
       wake(now);
     }
-    if (now - activity >= 15000) {
-      if (editing() || mode == Phrases || mode == Voice) mode = Clock;
+    if (now - activity >= (mode == Recognizing ? recognitionMs : 15000)) {
+      if (editing() || mode == Phrases || awaitingInput()) mode = Clock;
       dark = true;
     }
   }
@@ -87,6 +110,11 @@ class Watch {
     if (waking || due) return false;
     if (mode == Voice) {
       mode = key == HoldA ? Recording : Clock;
+    } else if (mode == Confirm && key == TapA) {
+      deadline = now + proposed * 1000;
+      mode = Timer;
+    } else if (mode == Recognizing || mode == Confirm) {
+      mode = Clock;
     } else if (mode == Alarm) {
       mode = Clock;
     } else if (mode == Timer) {
