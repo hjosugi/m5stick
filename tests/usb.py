@@ -87,6 +87,20 @@ class TestUsb(unittest.TestCase):
             with self.assertRaises(ValueError):
                 watch.sync(Port(reply), now)
 
+    def test_delayed_startup_status(self):
+        status = b"WC STATUS StickCPlus2 RTC 76378 100\r\n"
+        port = Port(status * 2 + b"WC TIME RTC 76379\n")
+        watch.identify(port)
+        self.assertIn("RTC", watch.sync(port, datetime(2026, 12, 26, 21, 12, 59)))
+        self.assertEqual(port.commands, [b"WC STATUS\n", b"WC TIME 211259\n"])
+        for query in ("VOICE", "VOICE TIMER"):
+            port = Port(status * 2 + b"WC READY\nWC REC\n")
+            self.assertEqual(watch.request(port, query), b"WC READY")
+            self.assertEqual(port.commands, [f"WC {query}\n".encode()])
+            self.assertEqual(port.readline(), b"WC REC\n")
+        port = Port(status + b"WC ERROR\nWC READY\n")
+        self.assertEqual(watch.request(port, "VOICE"), b"WC ERROR")
+
     def test_voice(self):
         pcm = array("h", [round(24000 * math.sin(i * math.pi / 20)) for i in range(16000)])
         encoded = encode(pcm)

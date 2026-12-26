@@ -51,7 +51,7 @@ def identify(port):
     while time.monotonic() < deadline:
         send(port, "STATUS")
         try:
-            match = STATUS.fullmatch(line(port, 0.5))
+            match = STATUS.fullmatch(line(port, 1))
         except ValueError:
             continue
         if match:
@@ -67,9 +67,20 @@ def identify(port):
     raise ValueError("WristClock を確認できません。機種、ポート、起動中のアプリを確認してください")
 
 
+def request(port, message):
+    # Opening a Plus2 resets it. Several startup STATUS requests may be
+    # answered together once setup() finishes. Skip only those replies and
+    # never resend a clock change or microphone request.
+    send(port, message)
+    deadline = time.monotonic() + 2
+    while True:
+        reply = line(port, deadline - time.monotonic())
+        if not STATUS.fullmatch(reply):
+            return reply
+
+
 def sync(port, now):
-    send(port, now.strftime("TIME %H%M%S"))
-    reply = re.fullmatch(rb"WC TIME (RTC|RAM) (\d+)", line(port, 2))
+    reply = re.fullmatch(rb"WC TIME (RTC|RAM) (\d+)", request(port, now.strftime("TIME %H%M%S")))
     expected = now.hour * 3600 + now.minute * 60 + now.second
     if not reply or int(reply[2]) not in (expected, (expected + 1) % 86400):
         raise ValueError("時刻を確認できません。時計画面で試してください")
@@ -223,8 +234,7 @@ def main():
             print(sync(port, datetime.now()))
             return
         is_timer = args.action == "timer"
-        send(port, "VOICE TIMER" if is_timer else "VOICE")
-        if line(port, 2) != b"WC READY":
+        if request(port, "VOICE TIMER" if is_timer else "VOICE") != b"WC READY":
             raise ValueError("時計画面でボタンを離してください。音声タイマーには未使用のタイマーが必要です")
         print("本体の A を長押しし、REC が出たら話してください。離すと終了、B で取消", flush=True)
         try:
