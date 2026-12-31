@@ -7,13 +7,12 @@
 | 使い道 | 向く機種・追加物 | 最初に試すこと |
 | --- | --- | --- |
 | 腕時計・アプリ一覧 | C、Plus、Plus2、S3 とバンド | 本リポジトリの [WristClock](watch.md)。ボタンだけで時刻を合わせる |
-| 旅行のフレーズ帳 | 同上。通信不要 | 本リポジトリの [日英6組](../examples/WristClock/Watch.h)。A で訳を見て B で次へ |
 | 授業やイベント用の腕時計 | Plus2 | [ウェアラブル工作のワークショップ](https://github.com/romyaboudarham/M5StickCPlus2-Workshop)と、Plus 向けの[時計の作例](https://github.com/make2explore/M5StickCPlus-SmartWatch)を見比べる |
 | 東京の天気とアプリ別の通知 | 全機種と Linux PC | 本リポジトリの [設定アプリ](companion.md)。通知元と都市を選び、USB で連携 |
 | スマホ連携やセンサーの追加 | BLE または Grove | [接続方法とできること](sensors.md)。現行版と追加実装が必要な機能を比較 |
 | 雨の予報と傘の持ち出し表示 | 全機種と Wi-Fi | 案。家で設定地点の予報を取得し、外出時は降水確率と取得時刻だけを出す。[FlipWeather](jblanked.md) から考えた例 |
-| 歩数の目安・手首を上げて点灯 | 加速度センサー搭載機。Plus SE は対象外 | 案。[IMU の作例](https://github.com/m5stack/M5Unified/blob/master/examples/Basic/Imu/Imu.ino)で静止、歩行、腕振りを比べる。歩数は実際に数えた値と照合する |
-| 音の大きさを表示する | 内蔵マイク搭載機 | 案。[マイクの作例](https://github.com/m5stack/M5Unified/blob/master/examples/Basic/Microphone/Microphone.ino)で短い区間の振幅を棒にする。録音は保存しない。校正した騒音計の dB 値とは区別する |
+| 歩数の目安・手首を上げて点灯 | 加速度センサー搭載機。Plus SE は対象外 | 本リポジトリの [歩数と手首点灯](sensors.md)。[IMU の作例](https://github.com/m5stack/M5Unified/blob/master/examples/Basic/Imu/Imu.ino)で静止、歩行、腕振りを比べる。歩数は実際に数えた値と照合する |
+| 音の大きさを表示する | 内蔵マイク搭載機 | 本リポジトリの [音量計](sensors.md)は振幅を％で表示。録音は保存しない。校正した騒音計の dB 値とは区別する |
 
 ## 音声アシスタント
 
@@ -35,7 +34,7 @@
 | 自宅の赤外線リモコン | S3 は送受信、C 系は内蔵送信 | [StickS3 の赤外線学習リモコン](https://github.com/WhippedFlunky/IRcito)。自分の照明のオン・オフを2つのボタンに割り当てる |
 | 在席表示・会議中ランプ | 全機種と PC | 案。USB で空き・会議中・休憩を送り、予定の件名を出さずに色と文字で知らせる |
 | ビルド通知 | 全機種と PC | 案。テストの実行中・成功・失敗を表示し、最後の更新から時間が経てば不明に戻す |
-| 傾きで動く迷路 | IMU 搭載機 | 案。1画面の迷路を傾きで進み、前面ボタンで最初に戻す。[小型機向けゲームの参考](jblanked.md) |
-| 室温・湿度の確認 | ENV IV と Grove ケーブル | 本リポジトリの [室温・湿度](companion.md)。A を押して 1 回測定。連続記録は拡張案 |
+| 傾きで動く迷路 | IMU 搭載機 | 本リポジトリの [傾き迷路](sensors.md)。1画面の迷路を傾きで進み、前面ボタンで最初に戻す。[小型機向けゲームの参考](jblanked.md) |
+| 室温・湿度・気圧の確認 | ENV IV と Grove ケーブル | 本リポジトリの [ENV IV](sensors.md)。A を押して 1 回測定。連続記録は拡張案 |
 
 新しいスケッチは [M5Unified](https://github.com/m5stack/M5Unified) と [M5GFX](https://github.com/m5stack/M5GFX) から始めると、画面サイズや入出力の違いを切り分けやすくなります。古い機種専用の作例は、元のライブラリ・機種・配線を先に確認してください。

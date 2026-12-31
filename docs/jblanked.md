@@ -13,7 +13,7 @@
 | 元の作品 | 注目した機能 | 腕元で使うなら |
 | --- | --- | --- |
 | [Picoware](https://github.com/jblanked/Picoware) | アプリ一覧、通知、エージェント | 時計を起点に、A と B でよく使う機能へ直接移動する。残りは一覧にまとめる |
-| [FlipLibrary](https://github.com/jblanked/FlipLibrary) | 辞書、短い知識 | 英語を1つだけ出し、A で日本語に切り替える。[WristClock に実装済み](watch.md) |
+| [FlipLibrary](https://github.com/jblanked/FlipLibrary) | 辞書、短い知識 | 1画面に収まる短いメモを見返す |
 | [FlipWeather](https://github.com/jblanked/FlipWeather) | 現在地と天気 | 自宅の最寄り地点を事前指定し、傘が要る時間帯と更新時刻を出す。GPS 追加を省ける |
 | [FlipGemini](https://github.com/jblanked/FlipGemini) | 小画面での AI チャット | 音声で質問して短い回答を読む操作に置き換える。元のアプリは Flipper Zero 用チャットで、Muse の機能とは独立 |
 | [FlipperHTTP](https://github.com/jblanked/FlipperHTTP) / [FlipperHTTP-App](https://github.com/jblanked/FlipperHTTP-App) | 複数アプリから使える通信処理と設定 | Wi-Fi 接続、期限切れ、再試行の処理を共通にする。M5Stick なら内蔵 Wi-Fi から始められる |

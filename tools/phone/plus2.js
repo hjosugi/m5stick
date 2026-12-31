@@ -39,8 +39,19 @@ class Plus2 {
     if (!/^WC STATUS StickCPlus2 (RTC|RAM) (-?\d+) (-?\d+)$/.test(status)) {
       throw Error("Plus2 の時計を起動してください");
     }
-    if (!/^WC INBOX [0-4]$/.test(await this.request("INBOX"))) {
-      throw Error("通知対応の WristClock が必要です");
+    const features = await this.request("FEATURES");
+    if (features === "WC ERROR") {
+      // The original USB firmware had no capability query.
+      const inbox = await this.request("INBOX");
+      if (inbox !== "WC ERROR" && !/^WC INBOX [0-4]$/.test(inbox))
+        throw Error("時計の機能を確認できません");
+      this.inbox = inbox !== "WC ERROR";
+      this.weather = true;
+    } else {
+      const match = /^WC FEATURES ([01]) ([01])$/.exec(features);
+      if (!match) throw Error("時計の機能を確認できません");
+      this.inbox = match[1] === "1";
+      this.weather = match[2] === "1";
     }
   }
   async close() {
@@ -75,7 +86,8 @@ function phoneNote(text) {
     }
     width += char.charCodeAt(0) < 128 ? 1 : 2;
   }
-  if (!width || width > 18) throw Error("メモの長さを確認してください");
+  if (!width) throw Error("メモを入力してください");
+  if (width > 18) throw Error("半角 " + (width - 18) + " 文字分短くしてください");
   const hex = Array.from(new TextEncoder().encode(normalized), n => n.toString(16).padStart(2,"0")).join("");
   return "NOTE 50686f6e65 " + hex;
 }

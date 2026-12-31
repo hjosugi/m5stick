@@ -4,6 +4,7 @@
   color:var(--ink); background:#f3f6f7; font-family:system-ui,sans-serif; line-height:1.6;
 }
 * { box-sizing:border-box }
+[hidden] { display:none }
 main { max-width:38rem; margin:auto; padding:1.5rem 1rem 3rem; background:#fff; overflow-wrap:anywhere }
 body,h1,h2,fieldset,p { margin:0 }
 h1 { font-size:var(--title); line-height:1.35 }
@@ -14,9 +15,10 @@ section { padding:1.35rem 0; border-top:1px solid var(--border) }
 p,input,button,label { display:block; margin-top:.75rem }
 input,button { min-height:3rem; max-width:100%; border:1px solid var(--brand); padding:.5rem 1rem; border-radius:.38rem; background:#fff; color:var(--brand) }
 input { width:100%; color:var(--ink); border-color:#728893 }
+#sync { margin-bottom:1.35rem }
 button { cursor:pointer; font-weight:700; overflow-wrap:anywhere }
 button:disabled { cursor:default; color:var(--muted); border-color:var(--border); background:#f3f6f7 }
-#connect:enabled { background:var(--brand); color:#fff }
+#connect:enabled,#bluetooth:enabled { background:var(--brand); color:#fff }
 .link { display:flex; flex-wrap:wrap; align-items:baseline; gap:.5rem 1rem; margin-top:.25rem }
 .note,#state,#result { color:var(--muted); font-size:var(--note) }
 #result { margin-bottom:1rem; padding:.7rem; background:#e1efed; color:var(--ink) }

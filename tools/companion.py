@@ -144,7 +144,10 @@ async def link(request, apps, city):
             try:
                 name = await asyncio.wait_for(queue.get(), timeout=5)
             except asyncio.TimeoutError:
-                inbox_reply(request("INBOX"))
+                if apps:
+                    inbox_reply(request("INBOX"))
+                elif not request("STATUS").startswith(b"WC STATUS "):
+                    raise ValueError("時計の状態を確認できません")
                 continue
             reply = request(note(name, "新着通知"))
             if reply != b"WC ERROR":

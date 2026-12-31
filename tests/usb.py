@@ -1,4 +1,5 @@
 """Test USB without hardware. The encoder is the same C++ as the sketch."""
+import asyncio
 import io
 import math
 import os
@@ -78,6 +79,27 @@ class TestUsb(unittest.TestCase):
                 companion.weather_packet("Tokyo", dict(data, current={**current, **patch_data}), 200)
         with self.assertRaises(ValueError):
             companion.weather_packet("Tokyo", {}, 100)
+
+    def test_weather_without_notifications(self):
+        packet = "WX Tokyo 85 64 2 200"
+        args = SimpleNamespace(action="weather", app=[], city="Tokyo")
+        port = Port(b"WC WX OK\n")
+        with patch.object(companion, "weather", return_value=(packet, "Tokyo")), redirect_stdout(io.StringIO()):
+            watch.companion_command(port, args)
+            self.assertEqual(port.commands, [f"WC {packet}\n".encode()])
+            args.action = "link"
+            port = Port(b"WC WX OK\nWC STATUS StickCPlus RTC 45296 81\nWC ERROR\n")
+            # Two idle intervals. Verify that a disconnect still stops weather updates.
+            with patch.object(asyncio, "to_thread", return_value=(packet, "Tokyo")), \
+                    patch.object(asyncio.Queue, "get", side_effect=asyncio.TimeoutError), \
+                    self.assertRaisesRegex(ValueError, "時計の状態"):
+                watch.companion_command(port, args)
+            self.assertEqual(port.commands, [f"WC {packet}\n".encode(), b"WC STATUS\n", b"WC STATUS\n"])
+            args.app = ["Mail"]
+            port = Port(b"WC ERROR\n")
+            with self.assertRaisesRegex(ValueError, "通知"):
+                watch.companion_command(port, args)
+            self.assertEqual(port.commands, [b"WC INBOX\n"])
 
     def test_ambiguous_ports(self):
         ports = [SimpleNamespace(device=f"port{i}", vid=0x303a, pid=0x1001) for i in range(2)]

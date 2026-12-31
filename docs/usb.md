@@ -1,6 +1,6 @@
 # USB で時刻を合わせ、日本語の音声メモを取る
 
-[WristClock](watch.md) を入れた Stick と PC をデータ通信対応の USB ケーブルで接続します。時刻合わせもマイクも Wi-Fi 設定は不要です。4 MB の StickC や Plus でも、文字起こしを PC 側に任せられます。PC から離れても時計、電池残量、フレーズ帳は使えます。
+[WristClock](watch.md) を入れた Stick と PC をデータ通信対応の USB ケーブルで接続します。時刻合わせもマイクも Wi-Fi 設定は不要です。4 MB の StickC や Plus でも、文字起こしを PC 側に任せられます。`make manage` で構成する場合は、録音に「音声メモ」を選びます。時計と電池残量の表示はすべての構成で使えます。
 
 ![PC 上の表示見本。電池残量、マイク待機、録音中の順](usb-240.png)
 
@@ -26,6 +26,8 @@ PORT=/dev/ttyUSB0
 .local/voice/bin/python tools/watch.py --port "$PORT" status
 .local/voice/bin/python tools/watch.py --port "$PORT" sync
 ```
+
+音量計を選んだ場合もマイクのピンを使うので台座から外します。音量計の測定中は USB 録音を開始できません。
 
 `status` は機種、時刻の保存先、時分秒、電池残量の目安を返します。`sync` は PC のローカル時刻を使います。日本時間で合わせる場合は PC のタイムゾーンを確認するか、コマンドの先頭に `TZ=Asia/Tokyo` を付けてください。RTC が使える機種では時分秒を書き込んで読み返し、日付は変更しません。`RAM` と出た場合は再起動後に合わせ直します。
 

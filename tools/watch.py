@@ -79,7 +79,7 @@ def request(port, message):
     deadline = time.monotonic() + 2
     while True:
         reply = line(port, deadline - time.monotonic())
-        if not STATUS.fullmatch(reply):
+        if message == "STATUS" or not STATUS.fullmatch(reply):
             return reply
 
 
@@ -168,7 +168,9 @@ def companion_command(port, args):
     def query(message):
         return request(port, message)
 
-    companion.inbox_reply(query("INBOX"))
+    # identify() already verified the clock. Weather-only builds omit INBOX.
+    if args.action in ("notify", "code") or (args.action == "link" and args.app):
+        companion.inbox_reply(query("INBOX"))
     if args.action == "link":
         import asyncio
         asyncio.run(companion.link(query, args.app, args.city))

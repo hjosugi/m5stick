@@ -1,8 +1,15 @@
 #include <M5Unified.h>
 #include <esp_timer.h>
+#include <Preferences.h>
 #include "Face.h"
 #include "Usb.h"
+#if WC_BLE
+#include "PhoneTime.h"
+PhoneReceiver phone;
+#endif
+#if WC_VOICE
 #include "Voice.h"
+#endif
 
 Watch watch;
 M5Canvas face(&M5.Display);
@@ -12,6 +19,8 @@ uint64_t refreshAt = 0;
 uint64_t batteryAt = 0;
 UsbLine usb;
 bool waitForRelease = false;
+Preferences settings;
+bool storageReady = false;
 
 uint64_t nowMs() { return esp_timer_get_time() / 1000; }
 
@@ -33,7 +42,13 @@ void saveTime(unsigned seconds) {
 
 void handle(Watch::Key key, uint64_t now) {
   const bool waking = watch.dark;
+  const bool saving = watch.mode == Watch::DisplayMenu && key == Watch::HoldA;
+  const uint32_t before = watch.display.packed();
   if (watch.press(key, now)) saveTime(watch.seconds(now));
+  if (before != watch.display.packed() || (watch.saveFailed && saving)) {
+    if (!storageReady) storageReady = settings.begin("wristclock", false);
+    watch.saveFailed = !storageReady || settings.putUInt("display", watch.display.packed()) != 4;
+  }
   if (waking && useRtc) useRtc = readRtc();
   refreshAt = 0;
 }
@@ -60,9 +75,12 @@ void command(const char* line) {
     battery();
     Serial.printf("WC STATUS %s %s %d %d\n", boardName(), useRtc ? "RTC" : "RAM",
                   watch.valid ? int(watch.seconds(nowMs())) : -1, watch.battery);
-  } else if (watch.weather.update(line, nowMs())) {
+  } else if (!strcmp(line, "WC FEATURES")) {
+    Serial.printf("WC FEATURES %d %d\n", WC_INBOX, WC_WEATHER);
+  } else if (WC_WEATHER && watch.weather.update(line, nowMs())) {
     Serial.println("WC WX OK");
     refreshAt = 0;
+#if WC_INBOX
   } else if (!strcmp(line, "WC INBOX")) {
     Serial.printf("WC INBOX %u\n", watch.inbox.count);
   } else if (watch.notify(line, nowMs())) {
@@ -70,17 +88,18 @@ void command(const char* line) {
     Serial.printf("WC INBOX %u\n", watch.inbox.count);
     if (watch.mode == Watch::Notices) waitForRelease = true;
     refreshAt = 0;
+#endif
   } else if (seconds >= 0 && watch.mode == Watch::Clock) {
     watch.wake(nowMs());
     watch.sync(seconds, nowMs());
     saveTime(seconds);
     Serial.printf("WC TIME %s %u\n", useRtc ? "RTC" : "RAM", watch.seconds(nowMs()));
     refreshAt = 0;
-  } else if (!strcmp(line, "WC VOICE") && M5.Mic.isEnabled() &&
+  } else if (WC_VOICE && !strcmp(line, "WC VOICE") && M5.Mic.isEnabled() &&
              M5.BtnA.isReleased() && M5.BtnB.isReleased() && watch.armVoice(nowMs())) {
     Serial.println("WC READY");
     refreshAt = 0;
-  } else if (!strcmp(line, "WC CANCEL") && watch.mode == Watch::Voice) {
+  } else if (WC_VOICE && !strcmp(line, "WC CANCEL") && watch.mode == Watch::Voice) {
     watch.mode = Watch::Clock;
     refreshAt = 0;
   } else {
@@ -88,6 +107,7 @@ void command(const char* line) {
   }
 }
 
+#if WC_VOICE
 bool cancelled() {
   if (M5.BtnB.isPressed()) return true;
   // A host may cancel while waiting for a frame (e.g. Ctrl-C).
@@ -140,7 +160,9 @@ void recordVoice() {
   watch.wake(nowMs());
   refreshAt = 0;
 }
+#endif
 
+#if WC_ROOM
 // Optional ENV IV on the external Grove port. Only touch it on explicit A.
 void measureRoom() {
   watch.readRoom = false;
@@ -156,11 +178,91 @@ void measureRoom() {
   const bool read = bus.read(buf, sizeof buf, true);
   if (bus.stop() && read) watch.room.sample(buf);
 }
+#endif
+
+#if WC_PRESSURE
+void measurePressure() {
+  watch.readPressure = false;
+  watch.attempted = true;
+  watch.pressure = 0;
+  auto& bus = M5.Ex_I2C;
+  constexpr uint8_t address = 0x76;
+  uint8_t cal[24], data[6], status;
+  if (!bus.begin() || bus.readRegister8(address, 0xd0, 100000) != 0x58 ||
+      !bus.readRegister(address, 0x88, cal, sizeof cal, 100000) ||
+      !bus.writeRegister8(address, 0xf4, 0x25, 100000)) return; // forced, oversampling x1
+  delay(10);
+  if (bus.readRegister(address, 0xf3, &status, 1, 100000) && !(status & 9) &&
+      bus.readRegister(address, 0xf7, data, sizeof data, 100000))
+    watch.pressure = pressureHpa(cal, data);
+}
+#endif
+
+void pollImu(uint64_t now) {
+  static uint64_t next = 0;
+  static bool ready = false, active = false;
+  if (!watch.needsImu(now)) {
+    if (active) {
+      if (ready && M5.Imu.sleep()) ready = false;
+      active = false;
+      watch.missingImu();
+      next = 0;
+    }
+    return;
+  }
+  active = true;
+  if (now < next) return;
+  if (!ready) ready = M5.Imu.begin(&M5.In_I2C, M5.getBoard());
+  next = now + (ready ? 40 : 2000);
+  if (!ready) { watch.missingImu(); return; }
+  const auto mask = M5.Imu.update();
+  if (!(mask & m5::IMU_Class::sensor_mask_accel)) { watch.missingImu(); return; }
+  const auto& data = M5.Imu.getImuData();
+  const bool dark = watch.dark;
+  watch.feedAccel(data.accel.x, data.accel.y, data.accel.z, now);
+  if (dark && !watch.dark && useRtc) useRtc = readRtc();
+  if (WC_MOTION && watch.mode == Watch::MotionData) {
+    watch.gyroValid = mask & m5::IMU_Class::sensor_mask_gyro;
+    for (int i = 0; i < 3; ++i) watch.gyro[i] = data.gyro.value[i];
+    if (watch.page != 2 || !M5.Imu.getTemp(&watch.temperature)) watch.temperature = NAN;
+  }
+}
+
+#if WC_SOUND
+// Only this local meter uses the buffer. Never pass it to the USB recorder.
+void pollSound(uint64_t now) {
+  static int16_t samples[320];
+  static bool pending = false;
+  static uint64_t requested = 0;
+  if (watch.mode != Watch::Sound) {
+    if (pending) {
+      M5.Mic.end();
+      memset(samples, 0, sizeof samples);
+      pending = false;
+    }
+    return;
+  }
+  if (pending) {
+    if (now < requested + 40) return;
+    if (M5.Mic.isRecording()) {
+      if (now < requested + 500) return;
+      M5.Mic.end();
+      watch.sound = -2;
+    } else watch.sound = soundPeak(samples, 320);
+    memset(samples, 0, sizeof samples);
+    pending = false;
+  }
+  if (watch.sound == -2) return;
+  requested = now;
+  pending = M5.Mic.isEnabled() && M5.Mic.record(samples, 320, 16000);
+  if (!pending) { M5.Mic.end(); watch.sound = -2; }
+}
+#endif
 
 void setup() {
   auto cfg = M5.config();
   cfg.internal_imu = false;
-  cfg.internal_mic = true;  // Configure pins only. recordVoice starts the mic.
+  cfg.internal_mic = WC_VOICE || WC_SOUND;
   cfg.internal_spk = false;
   M5.begin(cfg);
   Serial.begin(115200);
@@ -174,6 +276,14 @@ void setup() {
     for (;;) delay(1000);
   }
   useRtc = readRtc();
+  storageReady = settings.begin("wristclock", false);
+  if (storageReady) {
+    const uint32_t saved = settings.getUInt("display", watch.display.packed());
+    watch.display = DisplayOptions::restore(saved);
+    if (saved != watch.display.packed()) settings.remove("display");
+  }
+  watch.wake(nowMs());
+  watch.startOrientation(nowMs());
 }
 
 void loop() {
@@ -203,26 +313,42 @@ void loop() {
       usb.clear();
     }
   }
-  if (awaiting && watch.mode != Watch::Voice && watch.mode != Watch::Recording)
+  if (WC_VOICE && awaiting && watch.mode != Watch::Voice && watch.mode != Watch::Recording)
     Serial.println("WC CANCEL");
+#if WC_BLE
+  if (watch.mode == Watch::PhoneTime) {
+    if (previous != Watch::PhoneTime && !phone.begin()) {
+      phone.end();
+      watch.proposal = -2;
+    }
+    if (watch.offerTime(phone.received(), now)) refreshAt = 0;
+  } else if (previous == Watch::PhoneTime) phone.end();
+#endif
+#if WC_ROOM
   if (watch.readRoom && watch.mode == Watch::Room) measureRoom();
-  if (previous == Watch::Tilt && watch.mode != Watch::Tilt) M5.Imu.sleep();
-  if (previous != Watch::Tilt && watch.mode == Watch::Tilt)
-    M5.Imu.begin(&M5.In_I2C, M5.getBoard());
-  if (wasFlipped != watch.flipped) M5.Display.setRotation(watch.flipped ? 3 : 1);
+#endif
+#if WC_PRESSURE
+  if (watch.readPressure && watch.mode == Watch::Pressure) measurePressure();
+#endif
+#if WC_SOUND
+  pollSound(now);
+#endif
+  pollImu(now);
+  if (wasFlipped != watch.flipped) {
+    M5.Display.setRotation(watch.flipped ? 3 : 1);
+    refreshAt = 0;
+  }
   if (watch.dark) {
     if (!wasDark) M5.Display.setBrightness(0);
   } else if (wasDark || now >= refreshAt) {
     if (now >= batteryAt || (previous != watch.mode && watch.mode == Watch::Battery)) battery();
-    if (watch.mode == Watch::Tilt && M5.Imu.isEnabled()) {
-      float x, y, z;
-      watch.tilt = M5.Imu.getAccel(&x, &y, &z) ? tiltDegrees(x, y, z) : -1;
-    }
     renderFace(face, watch, useRtc, nowMs());
     face.pushSprite(0, 0);
     if (wasDark) M5.Display.setBrightness(72);
-    refreshAt = now + 200;
+    refreshAt = now + (watch.mode == Watch::MazeGame || watch.mode == Watch::Sound ? 80 : 200);
   }
+#if WC_VOICE
   if (watch.mode == Watch::Recording) recordVoice();
+#endif
   delay(15);
 }

@@ -2,7 +2,6 @@
 
 #include <math.h>
 #include <stdint.h>
-#include <stdio.h>
 #include <string.h>
 
 struct Climate {
@@ -41,15 +40,21 @@ struct Forecast : Climate {
   bool update(const char* line, uint64_t now) {
     if (strncmp(line, "WC WX ", 6)) return false;
     Forecast value;
-    char extra;
-    if (sscanf(line + 6, "%9[A-Za-z] %4d %3u %1u %4u%c", value.city, &value.tenths,
-               &value.humidity, &value.kind, &value.age, &extra) != 5 ||
-        value.tenths < -900 || value.tenths > 650 || value.humidity > 100 ||
-        value.kind >= sizeof sky / sizeof sky[0] || value.age >= 3600) return false;
-    char check[48];
-    snprintf(check, sizeof check, "WC WX %s %d %u %u %u", value.city, value.tenths,
-             value.humidity, value.kind, value.age);
-    if (strcmp(line, check)) return false;
+    const char* p = line + 6;
+    unsigned length = 0;
+    while ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z')) {
+      if (length >= sizeof value.city - 1) return false;
+      value.city[length++] = *p++;
+    }
+    if (!length || *p++ != ' ') return false;
+    const bool negative = *p == '-';
+    if (negative) ++p;
+    unsigned temperature;
+    if (!number(p, negative ? 900 : 650, ' ', temperature) || (negative && !temperature) ||
+        !number(p, 100, ' ', value.humidity) ||
+        !number(p, sizeof sky / sizeof sky[0] - 1, ' ', value.kind) ||
+        !number(p, 3599, '\0', value.age)) return false;
+    value.tenths = negative ? -int(temperature) : int(temperature);
     value.valid = true;
     value.received = now;
     *this = value;
@@ -58,6 +63,18 @@ struct Forecast : Climate {
 
   uint64_t secondsOld(uint64_t now) const { return age + (now - received) / 1000; }
   bool current(uint64_t now) const { return valid && secondsOld(now) < 3600; }
+
+ private:
+  // Only canonical, bounded decimals occur on the wire. Avoid linking scanf.
+  static bool number(const char*& p, unsigned limit, char delimiter, unsigned& out) {
+    if (*p < '0' || *p > '9' || (*p == '0' && p[1] != delimiter)) return false;
+    out = 0;
+    do {
+      out = out * 10 + (*p++ - '0');
+      if (out > limit) return false;
+    } while (*p >= '0' && *p <= '9');
+    return *p++ == delimiter;
+  }
 };
 
 // Approximate angle between screen and horizontal when held still.
@@ -65,4 +82,27 @@ inline int tiltDegrees(float x, float y, float z) {
   const float length2 = x*x + y*y + z*z;
   if (!(length2 >= 0.81f && length2 <= 1.21f)) return -1;
   return lroundf(atan2f(sqrtf(x*x + y*y), fabsf(z)) * 57.29578f);
+}
+
+// BMP280 datasheet section 4.2.3. Registers 0x88..0x9f are little endian,
+// while the two 20-bit ADC values starting at 0xf7 are big endian.
+inline int pressureHpa(const uint8_t* cal, const uint8_t* raw) {
+  auto adc = [](const uint8_t* p) { return (p[0] << 12) | (p[1] << 4) | (p[2] >> 4); };
+  const int pressure = adc(raw), temp = adc(raw + 3);
+  if (temp == 0x80000 || pressure == 0x80000 || !temp || !pressure) return 0;
+  double c[12];
+  for (int i = 0; i < 12; ++i) {
+    int word = cal[2*i] | (cal[2*i+1] << 8);
+    c[i] = (i == 0 || i == 3) ? word : int16_t(word);
+  }
+  if (!c[3] || !c[0] || c[3] == 65535 || c[0] == 65535) return 0;
+  const double dt = temp / 131072.0 - c[0] / 8192.0;
+  const double fine = 8 * dt * c[1] + dt * dt * c[2];
+  const double t = fine / 2 - 64000;
+  const double offset = (t*t*c[8]/32768 + 2*t*c[7])/4 + c[6]*65536;
+  const double scale = (1 + (c[5]*t*t/524288 + c[4]*t)/2147483648.0) * c[3];
+  if (scale <= 0) return 0;
+  const double p = (1048576 - pressure - offset / 4096) * 6250 / scale;
+  const double pascals = p + (c[11]*p*p/2147483648.0 + p*c[10]/32768 + c[9])/16;
+  return pascals >= 30000 && pascals <= 110000 ? int(pascals / 100 + 0.5) : 0;
 }

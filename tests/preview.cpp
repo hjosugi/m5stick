@@ -37,25 +37,18 @@ void check(int width, int height) {
   };
 
   paint();
-  watch.sync(0, 0);
   watch.battery = 100;
+  paint();
+  watch.sync(0, 0);
   paint(0);
   watch.mode = Watch::Hours;
   paint();
   watch.mode = Watch::Minutes;
   paint();
-  watch.mode = Watch::Phrases;
-  for (unsigned i = 0; i < Watch::count; i++) {
-    watch.card = i;
-    watch.japanese = false;
-    paint();
-    watch.japanese = true;
-    paint(i == 0 ? 1 : -1);
-  }
   watch.mode = Watch::Apps;
   for (unsigned i = 0; i < Watch::AppCount; ++i) {
     watch.app = i;
-    paint(i == Watch::WeatherApp ? 2 : -1);
+    paint(i == 0 ? 1 : i + 1 == Watch::AppCount ? 2 : -1);
   }
 
   auto save = [&](const char* name) {
@@ -69,7 +62,74 @@ void check(int width, int height) {
     fclose(out);
     free(png);
   };
-  save("watch");
+  const Watch initial = watch;
+  watch.mode = Watch::Clock;
+  for (auto style : {0, 1, 2}) {
+    watch.display.style = style;
+    for (int mask = 0; mask < 16; ++mask) {
+      watch.display.seconds = mask & 1;
+      watch.display.hour12 = mask & 2;
+      watch.display.charge = mask & 4;
+      watch.valid = mask & 8;
+      watch.mode = Watch::Clock;
+      paint();
+      watch.mode = Watch::DisplayMenu;
+      watch.draft = watch.display;
+      for (watch.field = 0; watch.field < DisplayOptions::count; ++watch.field) paint();
+    }
+  }
+  watch = initial;
+  if (Watch::AppCount == 4 && Watch::shortcut == Watch::BatteryApp) {
+    watch.mode = Watch::Battery;
+    watch.millivolts = 4160;
+    paint(2);
+    save("default");
+    return;
+  }
+  save(WC_JAPANESE ? "watch" : "compact");
+  watch.mode = Watch::Clock;
+  for (int i=0; i<3; ++i) {
+    watch.display.style = i;
+    paint(i);
+  }
+  if (WC_JAPANESE) save("faces");
+
+  for (auto mode : {Watch::Sound, Watch::Steps, Watch::MotionData, Watch::MazeGame,
+                    Watch::Pressure, Watch::PhoneTime}) {
+    watch = Watch{};
+    watch.mode = mode;
+    paint();
+    watch.sound = watch.proposal = -2;
+    watch.attempted = watch.display.steps = true;
+    paint();
+    watch.sound = 100;
+    watch.imuValid = true;
+    watch.proposal = 86399;
+    watch.pressure = 1100;
+    watch.motion.steps = 999999;
+    paint();
+    watch.page = 1;
+    paint();
+    watch.gyroValid = true;
+    paint();
+    watch.page = 2;
+    paint();
+    watch.temperature = -40;
+    watch.maze.x = Maze::cols-1;
+    watch.maze.y = Maze::rows-1;
+    paint();
+  }
+  watch = Watch{};
+  watch.imuValid = watch.display.steps = true;
+  watch.mode = Watch::Steps;
+  watch.motion.steps = 3210;
+  paint(0);
+  watch.mode = Watch::MazeGame;
+  paint(1);
+  watch.mode = Watch::Sound;
+  watch.sound = 34;
+  paint(2);
+  if (WC_JAPANESE) save("extras");
 
   watch = Watch{};
   watch.mode = Watch::Battery;
@@ -80,7 +140,7 @@ void check(int width, int height) {
   paint(1);
   watch.mode = Watch::Recording;
   paint(2);
-  save("usb");
+  if (WC_JAPANESE) save("usb");
 
   watch = Watch{};
   watch.mode = Watch::Weather;
@@ -91,13 +151,18 @@ void check(int width, int height) {
   paint();
   watch.mode = Watch::Room;
   paint();
+  watch.attempted = true;
+  paint();
   watch.room = {241, 65, true};
   paint(1);
   watch.mode = Watch::Tilt;
+  paint();
+  watch.imuValid = true;
   watch.tilt = 12;
   paint(2);
-  save("sensors");
+  if (WC_JAPANESE) save("sensors");
 
+#if WC_INBOX
   watch = Watch{};
   watch.mode = Watch::Notices;
   paint();
@@ -117,6 +182,7 @@ void check(int width, int height) {
   assert(watch.notify("WC CODE 01234567", 45296000));
   watch.mode = Watch::Detail;
   paint();
+#endif
 }
 
 int main() {
